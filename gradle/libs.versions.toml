@@ -1,0 +1,18 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+# LSPlant is built from source and needs the libc++ modules of this exact NDK.
+ndk = "30.0.16248370"
+cmake = "3.31.6"
+
+[libraries]
+libcxx = { module = "org.lsposed.libcxx:libcxx", version.ref = "ndk" }
+dobby = { module = "io.github.vvb2060.ndk:dobby", version = "1.2" }
+
+apksig = { module = "com.android.tools.build:apksig", version.ref = "agp" }
+dexlib2 = { module = "com.android.tools.smali:smali-dexlib2", version = "3.0.10" }
+commons-compress = { module = "org.apache.commons:commons-compress", version = "1.28.0" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

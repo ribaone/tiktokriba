@@ -1,0 +1,15 @@
+# Gradle / IDE
+.gradle/
+.kotlin/
+build/
+.cxx/
+.idea/
+*.iml
+local.properties
+
+# The signing key. Never commit it: whoever has it can ship "updates".
+signing/
+
+# TikTok's apks are not ours to redistribute.
+*.apk
+*.apk.unsigned

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The fish as a 24dp settings icon: one silhouette, centred, edge to edge
+     across. A fish is wide and low, so it needs the full width to weigh as much
+     as TikTok's squarer row icons. TikTok tints it like its other row icons.
+     The patcher adds it to the apk as res/riba/glyph.xml; the mod serves it
+     for the TikTok Riba row. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.0414"
+        android:scaleY="0.0414"
+        android:translateX="-9.549"
+        android:translateY="-9.197">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M236 512 C292 429 383 375 487 375 C585 375 661 427 699 476 L788 415 Q805 403 805 425 V599 Q805 621 788 609 L699 548 C661 597 585 649 487 649 C383 649 292 595 236 512 Z M365 478 A18 18 0 1 0 365 514 A18 18 0 1 0 365 478 Z" />
+    </group>
+</vector>

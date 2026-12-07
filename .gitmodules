@@ -1,0 +1,6 @@
+[submodule "third_party/lsplant"]
+	path = third_party/lsplant
+	url = https://github.com/LSPosed/LSPlant.git
+[submodule "third_party/xdl"]
+	path = third_party/xdl
+	url = https://github.com/hexhacking/xDL.git

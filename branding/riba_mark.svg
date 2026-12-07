@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="614" height="308" viewBox="206 356 614 308">
+  <!-- riba_minimal.svg without the black square: for light and dark backgrounds alike, the fish in the text colour. -->
+  <style>.body { fill: #111 } @media (prefers-color-scheme: dark) { .body { fill: #fff } }</style>
+  <defs>
+    <path id="fish" d="M236 512 C292 429 383 375 487 375 C585 375 661 427 699 476 L788 415 Q805 403 805 425 V599 Q805 621 788 609 L699 548 C661 597 585 649 487 649 C383 649 292 595 236 512 Z"/>
+    <mask id="eye" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="white"/><circle cx="365" cy="496" r="20" fill="black"/></mask>
+  </defs>
+  <g transform="translate(-8 0)" mask="url(#eye)">
+    <use href="#fish" fill="#25F4EE" transform="translate(-12 -9)"/>
+    <use href="#fish" fill="#FE2C55" transform="translate(12 9)"/>
+    <use href="#fish" class="body"/>
+  </g>
+</svg>
