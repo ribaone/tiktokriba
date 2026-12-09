@@ -21,13 +21,16 @@ import app.riba.ui.Strings
 /**
  * A user's badge and SCAM mark written into the text of a view that shows their
  * name (comments, the author on a video, the chat title), as spans after the
- * name. Unlike the profile (ProfileBadge), these names sit in layouts TikTok
+ * name, and the name itself drawn in the style they chose (NameStyles). Unlike the profile (ProfileBadge), these names sit in layouts TikTok
  * builds in many shapes; spans need no place of their own in any of them.
  * Shown again whenever TikTok sets the name, and replaced, not added twice.
  */
 object Marks {
     private const val TAG = 0x52494d4b // "RIMK": the uid a view's marks are for
     private const val WATCHED = 0x52494d57 // "RIMW": the view has our text watcher
+    private const val NAME_ONLY = 0x52494d4e // "RIMN": only the name's style goes on this view, no marks after it
+    private const val UNSTYLED = 0x52494d55 // "RIMU": only the marks go on this view, not the name's style
+    private const val LEADING = 0x52494d4c // "RIML": the name is the first so many characters of a sentence: only they are styled
 
     /** Marker for our spans, to find and drop them. */
     private interface Ours
@@ -82,17 +85,28 @@ object Marks {
     /** Every view marked so far (weakly), to redraw them when someone's marks change. */
     private val marked = java.util.WeakHashMap<TextView, Unit>()
 
+    /** Whose names are marked on screen now. */
+    fun uids(): Set<String> = synchronized(marked) { marked.keys.mapNotNull { it.getTag(TAG) as? String }.toSet() }
+
     /** Redraws every name of [uid] on screen with [profile] (their badge or SCAM changed). Main thread. */
     fun redraw(uid: String, profile: Profiles.Profile) {
         val labels = synchronized(marked) { marked.keys.filter { it.getTag(TAG) == uid } }
         labels.forEach { runCatching { show(it, uid, profile) } }
     }
 
-    /** Writes [uid]'s marks after the name in [label] (when the server has any for them). */
-    fun apply(label: TextView, uid: String) {
+    /**
+     * Writes [uid]'s marks after the name in [label] and draws the name in their
+     * style (when the server has any for them). [marks] false: the style only
+     * (a profile's big name, whose badge sits after the @username); [style]
+     * false: the marks only (your own @username, under your styled name).
+     */
+    fun apply(label: TextView, uid: String, marks: Boolean = true, style: Boolean = true, leading: Int = -1) {
         synchronized(marked) { marked[label] = Unit }
         if (app.riba.BuildConfig.DEV) app.riba.core.Diary.i("namemarks", "name of $uid: ${label.text?.take(24)} (${label.javaClass.simpleName} ${System.identityHashCode(label)})")
         label.setTag(TAG, uid)
+        label.setTag(NAME_ONLY, !marks || leading > 0)
+        label.setTag(LEADING, leading.takeIf { it > 0 })
+        label.setTag(UNSTYLED, !style)
         watch(label)
         Profiles.get(uid) { profile -> show(label, uid, profile) }
     }
@@ -109,9 +123,10 @@ object Marks {
             override fun afterTextChanged(e: android.text.Editable?) {
                 val uid = label.getTag(TAG) as? String ?: return
                 val text = label.text as? CharSequence ?: return
-                if (text is Spanned && text.getSpans(0, text.length, Ours::class.java).isNotEmpty()) return
+                if (text is Spanned && (text.getSpans(0, text.length, Ours::class.java).isNotEmpty() ||
+                        text.getSpans(0, text.length, NameStyles.Span::class.java).isNotEmpty())) return
                 val profile = Profiles.cached(uid) ?: return
-                if (profile.badge == null && profile.scam == null) return
+                if (!profile.marksName) return
                 label.post { show(label, uid, profile) }
             }
 
@@ -122,14 +137,23 @@ object Marks {
 
     private fun show(label: TextView, uid: String, profile: Profiles.Profile) {
         if (label.getTag(TAG) != uid) return // the view shows someone else by now
-        val name = without(label.text ?: return)
-        if (profile.badge == null && profile.scam == null) {
-            if (name.length != label.text.length) label.text = name
+        val current = label.text ?: return
+        val name = without(current)
+        val marks = label.getTag(NAME_ONLY) != true
+        val badge = profile.badge?.takeIf { marks }
+        val scam = profile.scam?.takeIf { marks }
+        val nameStyle = profile.nameStyle?.takeIf { label.getTag(UNSTYLED) != true && AvatarFrames.drawn(uid) }
+        if (badge == null && scam == null && nameStyle == null) {
+            val plain = NameStyles.strip(name)
+            if (name.length != current.length || plain !== name) label.text = plain
             return
         }
         val text = SpannableStringBuilder(name)
+        // In a sentence ("X liked your video") only the name at its start.
+        val styled = (label.getTag(LEADING) as? Int)?.coerceAtMost(name.length) ?: name.length
+        NameStyles.paint(text, styled, nameStyle, label)
         val size = (label.textSize * 1.05f).toInt()
-        profile.badge?.let { badge ->
+        badge?.let { badge ->
             val cached = ProfileBadge.Icons.cached(badge.iconUrl)
             val drawable = cached?.let { BitmapDrawable(label.resources, it) } ?: ProfileBadge.fallback(badge, size)
             drawable.setBounds(0, 0, size, size)
@@ -138,16 +162,18 @@ object Marks {
             // The picture comes later the first time: draw again with it.
             if (cached == null) ProfileBadge.Icons.load(badge.iconUrl) { bitmap -> if (bitmap != null) show(label, uid, profile) }
         }
-        profile.scam?.let { scam ->
+        scam?.let { scam ->
             text.append(" ")
             text.append("​")
             text.setSpan(ScamSpan(Strings.of(label.resources).scamLabel, scam), text.length - 1, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         label.text = text
-        listen(label)
+        val tappable = badge != null || scam != null
+        if (tappable) listen(label)
         label.post {
             fit(label, uid)
-            around(label)
+            if (tappable) around(label)
+            NameStyles.place(label)
         }
         if (app.riba.BuildConfig.DEV) label.post {
             app.riba.core.Diary.i("namemarks", "set on $uid ${label.javaClass.simpleName} ${System.identityHashCode(label)}: ${label.text.length} chars (was ${name.length}), spans ${(label.text as? Spanned)?.getSpans(0, label.text.length, Ours::class.java)?.size}, width ${label.width}, shown ${label.isShown}, text \"${label.text}\"")

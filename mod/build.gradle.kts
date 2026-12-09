@@ -94,4 +94,6 @@ dependencies {
     compileOnly(libs.dobby)
     // Plain JVM tests for code without Android in it (the release signature check).
     testImplementation("junit:junit:4.13.2")
+    // Android's own org.json is only a stub in unit tests.
+    testImplementation("org.json:json:20240303")
 }

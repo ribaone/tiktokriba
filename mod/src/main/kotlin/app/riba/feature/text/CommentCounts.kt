@@ -9,6 +9,7 @@ import app.riba.core.Diary
 import app.riba.core.Env
 import app.riba.core.Prefs
 import app.riba.feature.Feature
+import app.riba.feature.save.Saver
 import app.riba.hook.Hooks
 import app.riba.ui.InputSheet
 import app.riba.ui.Strings
@@ -18,7 +19,8 @@ import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 
 /**
- * Long press on a comment: "Copy text" copies the words without TikTok's
+ * Long press on a comment: "Save photo", "Download sticker" and "Save voice" when it has them,
+ * "Copy text" copies the words without TikTok's
  * "@author: " in front, and "Boost likes" and "Boost replies" set the numbers
  * this phone shows for it. Nothing is sent anywhere; others see the real ones.
  *
@@ -220,11 +222,60 @@ object CommentCounts : Feature {
                 list.add(at++, make.newInstance("riba_copy_text", icon("icon_doc_on_doc"), strings.copyCommentText, copyText, config, null))
             }
         }
+        val photos = (app.riba.core.Reflect.call(comment, "getImageList") as? List<*>).orEmpty().filterNotNull().map { image ->
+            listOf("originUrl", "cropUrl").flatMap { Saver.urls(app.riba.core.Reflect.field(image, it)?.get(image)) }
+                .filterNot { it.contains("vvic") }.sortedBy { it.contains("heic") }
+        }.filter { it.isNotEmpty() }
+        if (photos.isNotEmpty()) {
+            val save = function0(types[3]) {
+                close(panel)
+                Saver.savePictures(env.app, photos, "comment_$key")
+            }
+            list.add(at++, make.newInstance("riba_save_photo", icon("icon_arrow_down_to_line"), strings.saveCommentPhoto, save, config, null))
+        }
+        val sticker = stickerUrls(comment)
+        if (sticker.isNotEmpty()) {
+            val save = function0(types[3]) {
+                close(panel)
+                Saver.saveUrls(env.app, sticker, "sticker_$key", Saver.Kind.IMAGE)
+            }
+            list.add(at++, make.newInstance("riba_save_sticker", icon("icon_arrow_down_to_line"), strings.stickerDownload, save, config, null))
+        }
+        val voice = voiceUrls(comment)
+        if (voice.isNotEmpty()) {
+            val save = function0(types[3]) {
+                close(panel)
+                Saver.saveUrls(env.app, voice, "comment_$key", Saver.Kind.AUDIO, strings.savedVoice)
+            }
+            list.add(at++, make.newInstance("riba_save_voice", icon("icon_arrow_down_to_line"), strings.saveCommentVoice, save, config, null))
+        }
         for ((label, kind) in listOf(strings.boostLikes to 'd', strings.boostReplies to 'r')) {
             val onClick = function0(types[3]) { ask(env, panel, key, kind) }
             val glyph = icon(if (kind == 'd') "icon_heart" else "icon_bubble_ellipsis_right")
             list.add(at++, make.newInstance("riba_boost_$kind", glyph, label, onClick, config, null))
         }
+    }
+
+    /** A sticker comment's addresses, the moving and the larger one first: getStickerStruct().animatedUrl / staticUrl. */
+    private fun stickerUrls(comment: Any): List<String> {
+        fun value(of: Any?, name: String) = of?.let { o -> runCatching { app.riba.core.Reflect.field(o, name)?.get(o) }.getOrNull() }
+        val sticker = app.riba.core.Reflect.call(comment, "getStickerStruct") ?: return emptyList()
+        return listOf("animatedUrl", "staticUrl").flatMap { kind ->
+            val sizes = value(sticker, kind) ?: return@flatMap emptyList()
+            sizes.javaClass.declaredFields.map { it.name }.sortedByDescending { it == "highResolutionUrl" }.flatMap { name ->
+                value(sizes, name).takeIf { it?.javaClass?.simpleName == "UrlModel" }?.let(Saver::urls).orEmpty()
+            }
+        }.distinct()
+    }
+
+    /** A voice comment's addresses: getAudioStruct().audioModel.videoList, plain or in Base64 like the player's. */
+    private fun voiceUrls(comment: Any): List<String> {
+        fun value(of: Any?, name: String) = of?.let { o -> runCatching { app.riba.core.Reflect.field(o, name)?.get(o) }.getOrNull() }
+        val files = value(value(app.riba.core.Reflect.call(comment, "getAudioStruct"), "audioModel"), "videoList") as? List<*>
+        return files.orEmpty().flatMap { listOf(value(it, "mainUrl"), value(it, "backupUrl")) }.filterIsInstance<String>().mapNotNull { url ->
+            if (url.startsWith("http")) url
+            else runCatching { String(android.util.Base64.decode(url, android.util.Base64.DEFAULT)) }.getOrNull()?.takeIf { it.startsWith("http") }
+        }.distinct()
     }
 
     private fun strings(item: Any): List<String> = item.javaClass.declaredFields.filter { it.type == String::class.java }

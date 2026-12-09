@@ -4,7 +4,7 @@ package app.riba.feature.flags
  * The recommended set of flag values, applied by default (Prefs.recommendedPreset)
  * under whatever the user sets by hand. Values are written as TikTok's reader
  * takes them: true/false, a number or text; each is converted at read time to
- * the type TikTok asks for, and a flag this TikTok does not have is never asked.
+ * the type TikTok asks for (an object's fields as JSON, over TikTok's own), and a flag this TikTok does not have is never asked.
  */
 object Presets {
     val RECOMMENDED: Map<String, Any> = parse(
@@ -147,6 +147,8 @@ object Presets {
         tiktok_live_inbox_2_following_guide_type=1
         favorite_new_feature_reverse_202606=true
         danmaku_exp=1
+        im_voice_message_recording_max_length_seconds=120
+        comment_time_sort={"feature_enable":true,"entrance_style":2}
         comment_close_button_new_style=1
         comment_close_button_move_up=1
         comment_cell_spacing_align=1

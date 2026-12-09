@@ -52,8 +52,11 @@ class MainPage : Page() {
             kit.group(
                 s.sectionFeed,
                 kit.toggle(s.noAds, s.noAdsHint, Glyph.noAds(p.text), Prefs.noAds) { Prefs.noAds = it },
+                kit.row(s.sponsorBlock, s.sponsorBlockHint, Glyph.seek(p.text)) { screen.push(AdWordsPage()) },
                 kit.toggle(s.seekEverywhere, s.seekEverywhereHint, Glyph.seek(p.text), Prefs.seekEverywhere) { Prefs.seekEverywhere = it },
                 kit.toggle(s.maxQuality, s.maxQualityHint, Glyph.quality(p.text), Prefs.maxQuality) { Prefs.maxQuality = it },
+                kit.toggle(s.noDoubleTap, s.noDoubleTapHint, Glyph.heart(p.text), Prefs.noDoubleTap) { Prefs.noDoubleTap = it },
+                kit.toggle(s.uploadQuality, s.uploadQualityHint, Glyph.quality(p.text), Prefs.uploadQuality) { Prefs.uploadQuality = it },
                 kit.toggle(s.avatarProfile, s.avatarProfileHint, Glyph.person(p.text), Prefs.avatarProfile) { Prefs.avatarProfile = it },
                 kit.toggle(s.soundSeek, s.soundSeekHint, Glyph.note(p.text), Prefs.soundSeek) { Prefs.soundSeek = it },
                 kit.toggle(s.timecodes, s.timecodesHint, Glyph.seek(p.text), Prefs.timecodes) { Prefs.timecodes = it },

@@ -62,7 +62,7 @@ object Saver {
 
     fun musicTitle(aweme: Any): String? = Reflect.call(Reflect.call(aweme, "getMusic"), "getMusicName") as? String
 
-    private fun urls(model: Any?): List<String> =
+    fun urls(model: Any?): List<String> =
         (Reflect.call(model, "getUrlList") as? List<*>).orEmpty().filterIsInstance<String>().filter { it.startsWith("http") }
 
     fun save(context: Context, aweme: Any, kind: Kind) {
@@ -74,16 +74,20 @@ object Saver {
 
     /** Saves every picture of a photo post, each from the first of its addresses that works. */
     fun savePhotos(context: Context, aweme: Any) {
+        val author = Reflect.call(Reflect.call(aweme, "getAuthor"), "getUniqueId") as? String
+        val aid = Reflect.call(aweme, "getAid") as? String ?: System.currentTimeMillis().toString()
+        savePictures(context, photoUrls(aweme), listOfNotNull(author, aid).joinToString("_"))
+    }
+
+    /** Saves every one of [photos] (each as its candidate addresses) as name_1, name_2... */
+    fun savePictures(context: Context, photos: List<List<String>>, name: String) {
         val app = context.applicationContext
         val s = Strings.of(context.resources)
-        val photos = photoUrls(aweme)
         if (photos.isEmpty()) {
             toast(app, s.saveNothing)
             return
         }
-        val author = Reflect.call(Reflect.call(aweme, "getAuthor"), "getUniqueId") as? String
-        val aid = Reflect.call(aweme, "getAid") as? String ?: System.currentTimeMillis().toString()
-        val base = listOfNotNull(author, aid).joinToString("_").replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val base = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         toast(app, s.saveStarted)
         Thread({
             val saved = photos.withIndex().count { (i, urls) ->
@@ -185,6 +189,49 @@ object Saver {
             val dir = File(Environment.getExternalStoragePublicDirectory(folder), "TikTok Riba").apply { mkdirs() }
             File(dir, name).outputStream().use { input.copyTo(it) }
         }
+    }
+
+    /** The text at [url], or null when the server refuses. */
+    fun fetchText(context: Context, url: String): String? {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", userAgent(context))
+        }
+        try {
+            if (conn.responseCode !in 200..299) {
+                Diary.w("save", "HTTP ${conn.responseCode} for $url")
+                return null
+            }
+            return conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Writes [text] to Download/TikTok Riba as [name]. */
+    fun saveText(context: Context, name: String, text: String, savedText: String) {
+        val app = context.applicationContext
+        val s = Strings.of(context.resources)
+        Thread({
+            val ok = runCatching {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                        // Not text/plain: Android would add .txt to the name.
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/TikTok Riba")
+                    }
+                    val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore refused $name")
+                    app.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TikTok Riba").apply { mkdirs() }
+                    File(dir, name).writeText(text)
+                }
+            }.onFailure { Diary.w("save", "could not save $name", it) }.isSuccess
+            toast(app, if (ok) savedText else s.saveFailed)
+        }, "riba-save").start()
     }
 
     private fun userAgent(context: Context): String {

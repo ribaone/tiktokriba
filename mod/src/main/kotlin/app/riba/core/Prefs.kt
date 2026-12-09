@@ -94,6 +94,128 @@ object Prefs {
             prefs.edit().putInt("max_age_days", value).apply()
         }
 
+    /** Hide posts TikTok marks as made with AI. */
+    var hideAi: Boolean
+        get() = bool("hide_ai", false)
+        set(value) = put("hide_ai", value)
+
+    /** Shortest and longest video the feed shows, in seconds; 0 = no limit. */
+    var minSeconds: Int
+        get() = if (::prefs.isInitialized) prefs.getInt("min_seconds", 0) else 0
+        set(value) {
+            prefs.edit().putInt("min_seconds", value).apply()
+        }
+
+    var maxSeconds: Int
+        get() = if (::prefs.isInitialized) prefs.getInt("max_seconds", 0) else 0
+        set(value) {
+            prefs.edit().putInt("max_seconds", value).apply()
+        }
+
+    /** Description languages (codes): only these are shown, or these are hidden. */
+    var filterLanguages: List<String>
+        get() = lines("filter_languages")
+        set(value) = putLines("filter_languages", value)
+
+    var languagesOnly: Boolean
+        get() = bool("languages_only", true)
+        set(value) = put("languages_only", value)
+
+    /** Countries posts come from (ISO codes): only these are shown, or these are hidden. */
+    var filterCountries: List<String>
+        get() = lines("filter_countries")
+        set(value) = putLines("filter_countries", value)
+
+    var countriesOnly: Boolean
+        get() = bool("countries_only", false)
+        set(value) = put("countries_only", value)
+
+    /** Usernames (no @) whose posts are hidden. */
+    var hiddenAuthors: List<String>
+        get() = lines("hidden_authors")
+        set(value) = putLines("hidden_authors", value)
+
+    /** Sounds whose posts are hidden, each "id title". */
+    var hiddenSounds: List<String>
+        get() = lines("hidden_sounds")
+        set(value) = putLines("hidden_sounds", value)
+
+    /** A tap in the feed pauses at once; two taps don't like. */
+    var noDoubleTap: Boolean
+        get() = bool("no_double_tap", false)
+        set(value) = put("no_double_tap", value)
+
+    /** Adverts read out inside videos are skipped. */
+    var sponsorBlock: Boolean
+        get() = bool("sponsor_block", true)
+        set(value) = put("sponsor_block", value)
+
+    /**
+     * Words in the subtitles that give an advert away: the server's list (the
+     * built-in one until it came) with the person's own edits on top. The edits
+     * are kept apart, as words added and words taken out, so a newer list from
+     * the server keeps them.
+     */
+    var adWords: List<String>
+        get() {
+            if (!::prefs.isInitialized) return app.riba.feature.ads.AdWords.DEFAULTS
+            adWordsFromOldList()
+            return app.riba.feature.ads.AdWordList.shown(adWordsBase, lines("ad_words_added"), lines("ad_words_removed"))
+        }
+        set(value) {
+            adWordsFromOldList()
+            val base = adWordsBase
+            putAdWordEdits(base, value)
+        }
+
+    /** The list the edits are on: the server's, or the built-in one until it came. */
+    var adWordsBase: List<String>
+        get() = if (::prefs.isInitialized && prefs.contains("ad_words_base")) lines("ad_words_base") else app.riba.feature.ads.AdWords.DEFAULTS
+        // The edits are kept apart, so they stay on top of the new list as they are.
+        set(value) = putLines("ad_words_base", value)
+
+    /** When the server's list was saved there (ISO); null for the built-in list. */
+    var adWordsVersion: String?
+        get() = if (::prefs.isInitialized) prefs.getString("ad_words_version", null) else null
+        set(value) {
+            prefs.edit().putString("ad_words_version", value).apply()
+        }
+
+    /** The build that last took the list from the server: a new build takes it again. */
+    var adWordsBuild: Int
+        get() = if (::prefs.isInitialized) prefs.getInt("ad_words_build", 0) else 0
+        set(value) {
+            prefs.edit().putInt("ad_words_build", value).apply()
+        }
+
+    /** Whether the person added or took out words of their own. */
+    val adWordsEdited: Boolean
+        get() = ::prefs.isInitialized && (lines("ad_words_added").isNotEmpty() || lines("ad_words_removed").isNotEmpty())
+
+    /** Drops the person's edits: the list is the server's again. */
+    fun resetAdWords() {
+        prefs.edit().remove("ad_words_added").remove("ad_words_removed").apply()
+    }
+
+    private fun putAdWordEdits(base: List<String>, wanted: List<String>) {
+        val (added, removed) = app.riba.feature.ads.AdWordList.edits(base, wanted)
+        putLines("ad_words_added", added)
+        putLines("ad_words_removed", removed)
+    }
+
+    /** Before 0.2 the whole edited list was kept: what differs from the built-in one becomes the edits. */
+    private fun adWordsFromOldList() {
+        if (!prefs.contains("ad_words")) return
+        val old = lines("ad_words")
+        prefs.edit().remove("ad_words").apply()
+        putAdWordEdits(app.riba.feature.ads.AdWords.DEFAULTS, old)
+    }
+
+    /** Own videos are uploaded less compressed. */
+    var uploadQuality: Boolean
+        get() = bool("upload_quality", false)
+        set(value) = put("upload_quality", value)
+
     /** Show the seek bar on every video, not only on the ones TikTok chooses. */
     var seekEverywhere: Boolean
         get() = bool("seek_everywhere", true)
@@ -130,6 +252,16 @@ object Prefs {
     var hideHints: Boolean
         get() = bool("hide_hints", true)
         set(value) = put("hide_hints", value)
+
+    /** Other people's name styles and avatar frames from the Riba server are drawn (your own always are). */
+    var othersStyles: Boolean
+        get() = bool("riba_others_styles", true)
+        set(value) = put("riba_others_styles", value)
+
+    /** Styled names move (flow, shine, pulse, rainbow); off, they are drawn still. */
+    var styleMotion: Boolean
+        get() = bool("riba_style_motion", true)
+        set(value) = put("riba_style_motion", value)
 
     /** No screen-time and "take a break" reminders in the feed. */
     var noBreaks: Boolean
@@ -565,6 +697,13 @@ object Prefs {
 
     private fun bool(key: String, default: Boolean) =
         if (::prefs.isInitialized) prefs.getBoolean(key, default) else default
+
+    private fun lines(key: String): List<String> =
+        if (::prefs.isInitialized) prefs.getString(key, "").orEmpty().split('\n').filter { it.isNotBlank() } else emptyList()
+
+    private fun putLines(key: String, value: List<String>) {
+        prefs.edit().putString(key, value.joinToString("\n")).apply()
+    }
 
     private fun put(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()

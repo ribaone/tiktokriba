@@ -56,9 +56,11 @@ object Anchors {
         var recallProtocol: String? = null
         var recallDef: ClassDef? = null
         var player: String? = null
+        var playerVideo: String? = null
         var fontLoader: String? = null
         var musicPlayer: ClassDef? = null
         var storyRing: String? = null
+        val feedTouches = mutableListOf<String>()
         var flagReader: String? = null
         var shareOrder: String? = null
         val flagRegistries = mutableListOf<String>()
@@ -89,9 +91,13 @@ object Anchors {
                     recallProtocol = javaName(cls.type)
                     recallDef = cls
                 }
-                if (player == null) currentPlayer(cls)?.let { player = "${javaName(cls.type)}#$it" }
+                if (player == null) currentPlayer(cls)?.let {
+                    player = "${javaName(cls.type)}#$it"
+                    playerVideo = playerVideo(cls)
+                }
                 if (fontLoader == null && isFontLoader(cls)) fontLoader = cls.type
                 if (cls.type == MUSIC_PLAYER) musicPlayer = cls
+                if (isFeedTouch(cls)) feedTouches += javaName(cls.type)
                 if (storyRing == null && isStoryRing(cls)) storyRing = javaName(cls.type)
                 if (cls.type == SETTINGS_MANAGER) flagReader = flagReader(cls)
                 if (isFlagRegistry(cls)) flagRegistries += javaName(cls.type)
@@ -135,7 +141,9 @@ object Anchors {
             }?.let { found["im.typecheck"] = javaName(it) }
         }
         player?.let { found["player.current"] = it }
+        playerVideo?.let { found["player.video"] = it }
         storyRing?.let { found["story.ring"] = it }
+        if (feedTouches.isNotEmpty()) found["feed.touch"] = feedTouches.joinToString(",")
         flagReader?.let { found["flags.read"] = it }
         if (flagRegistries.isNotEmpty()) found["flags.registry"] = flagRegistries.joinToString(",")
         shareOrder?.let { found["share.order"] = it }
@@ -160,12 +168,20 @@ object Anchors {
             found["streak.store"] = "${javaName(streakHolder.first)}#${streakHolder.second}"
             found["streak.list"] = streakStore!!.second
         }
-        for (wanted in listOf("seekbar", "inbox.chip", "save.class", "save.photo", "sticker.sheet", "streak.store", "richtext", "time.format", "im.handler", "im.recall", "im.typecheck", "share.adapter", "player.current", "font.loader", "music.player", "story.ring", "flags.read", "flags.registry", "share.order", "game.score")) {
+        for (wanted in listOf("seekbar", "inbox.chip", "save.class", "save.photo", "sticker.sheet", "streak.store", "richtext", "time.format", "im.handler", "im.recall", "im.typecheck", "share.adapter", "player.current", "player.video", "font.loader", "music.player", "story.ring", "flags.read", "flags.registry", "share.order", "game.score", "feed.touch")) {
             if (wanted !in found) Say.info("warning: anchor '$wanted' not found; its feature will be off")
         }
         found.forEach { (k, v) -> Say.info("anchor $k = $v") }
         return found
     }
+
+    /**
+     * The feed's touch listeners: an onTouch that tells taps from double taps itself
+     * (getDoubleTapTimeout), from the last press and release it keeps.
+     */
+    private fun isFeedTouch(cls: ClassDef): Boolean =
+        cls.instanceFields.count { it.type == "Landroid/view/MotionEvent;" } >= 2 &&
+            cls.methods.any { m -> m.name == "onTouch" && calls(m) { it.definingClass == "Landroid/view/ViewConfiguration;" && it.name == "getDoubleTapTimeout" } }
 
     /**
      * The sheet a tapped sticker opens: a LinearLayout showing the sticker
@@ -281,6 +297,11 @@ object Anchors {
             m.accessFlags and AccessFlags.STATIC.value != 0 && m.parameterTypes.isEmpty() && m.returnType in own
         }?.name
     }
+
+    /** The player's question "which video is this": takes nothing, answers with its Video.getSourceId() (the post's id). */
+    private fun playerVideo(cls: ClassDef): String? = cls.virtualMethods.singleOrNull { m ->
+        m.parameterTypes.isEmpty() && m.returnType == "Ljava/lang/String;" && calls(m) { it.name == "getSourceId" }
+    }?.name
 
     /**
      * TikTok's font loader interface: init(Context) and isInitialized() (real

@@ -68,22 +68,84 @@ object RibaAccount : Feature {
     /** The badge shown next to the name, or null for none. */
     fun shownBadge(): String? = account?.optJSONObject("profile")?.optJSONObject("badge")?.optString("id")
 
+    /** The avatar frames this account owns (admins and promo codes give them), oldest first. */
+    fun ownedFrames(): List<Profiles.Badge> {
+        val list = account?.optJSONArray("frames") ?: return emptyList()
+        return (0 until list.length()).map { Profiles.parseBadge(list.getJSONObject(it)) }
+    }
+
+    /** The name effects this account owns: each unlocks one animation of the name. */
+    fun ownedEffects(): List<Profiles.Badge> {
+        val list = account?.optJSONArray("effects") ?: return emptyList()
+        return (0 until list.length()).map { Profiles.parseBadge(list.getJSONObject(it)) }
+    }
+
+    /** What this account may do with its name: a gradient (supporters), and which animations ("none" always). */
+    class StyleRights(val gradient: Boolean, val animations: Set<String>)
+
+    fun styleRights(): StyleRights {
+        val rights = account?.optJSONObject("styleRights")
+            ?: return StyleRights(ownedBadges().any { it.id == ProfileBadge.SUPPORTER }, setOf("none") + ownedEffects().mapNotNull { it.effect })
+        val list = rights.optJSONArray("animations")
+        val animations = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }.toSet() + "none"
+        return StyleRights(rights.optBoolean("gradient"), animations)
+    }
+
+    @Volatile private var catalog: Pair<Long, List<Profiles.Badge>>? = null
+
+    /**
+     * Items the server lists for anyone (GET /v1/catalog), with how to get each:
+     * [then] runs on the main thread with them, or null when the server did not answer.
+     * Kept for 10 minutes.
+     */
+    fun loadCatalog(then: (List<Profiles.Badge>?) -> Unit) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        catalog?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000L }?.let { kept -> return then(kept.second) }
+        handler.post {
+            val list = runCatching { RibaApi.get("/v1/catalog") }.getOrNull()?.takeIf { it.ok }?.json?.optJSONArray("items")
+            val items = list?.let { (0 until it.length()).mapNotNull { i -> runCatching { Profiles.parseBadge(it.getJSONObject(i)) }.getOrNull() } }
+            if (items != null) catalog = System.currentTimeMillis() to items else Diary.w(id, "catalog: no answer")
+            main.post { then(items) }
+        }
+    }
+
+    /** The frame around the avatar, or null for none. */
+    fun shownFrame(): Profiles.Badge? = account?.optJSONObject("profile")?.optJSONObject("frame")?.let(Profiles::parseBadge)
+
+    /** How the name is drawn for everyone, or null for TikTok's own. */
+    fun nameStyle(): Profiles.NameStyle? = account?.optJSONObject("profile")?.optJSONObject("nameStyle")?.let(Profiles.NameStyle::parse)
+
+    /** This account's profile as everyone sees it, from what the server last said. */
+    fun profile(): Profiles.Profile? = account?.optJSONObject("profile")?.let { runCatching { Profiles.parse(it) }.getOrNull() }
+
     /**
      * Shows [badgeId] (one of [ownedBadges]) next to the name, or none with null.
      * [then] gets whether the server took it, on the main thread.
      */
-    fun chooseBadge(badgeId: String?, then: (Boolean) -> Unit) {
+    fun chooseBadge(badgeId: String?, then: (Boolean) -> Unit) =
+        change("/v1/account/badge", JSONObject().put("badgeId", badgeId ?: JSONObject.NULL), "badge", then)
+
+    /** Puts [frameId] (one of [ownedFrames]) around the avatar, or none with null. */
+    fun chooseFrame(frameId: String?, then: (Boolean) -> Unit) =
+        change("/v1/account/frame", JSONObject().put("frameId", frameId ?: JSONObject.NULL), "frame", then)
+
+    /** Draws the name in [style] for everyone with the mod, or TikTok's own way with null. */
+    fun saveNameStyle(style: Profiles.NameStyle?, then: (Boolean) -> Unit) =
+        change("/v1/account/name-style", JSONObject().put("nameStyle", style?.toJson() ?: JSONObject.NULL), "name style", then)
+
+    /** PUTs [body] to [path], which answers with the account; [then] gets whether the server took it, on the main thread. */
+    private fun change(path: String, body: JSONObject, what: String, then: (Boolean) -> Unit) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         handler.post {
             val token = token()
-            val reply = if (token == null) null else RibaApi.put("/v1/account/badge", JSONObject().put("badgeId", badgeId ?: JSONObject.NULL), token)
+            val reply = if (token == null) null else runCatching { RibaApi.put(path, body, token) }.getOrNull()
             if (reply?.ok == true) {
                 account = reply.json
                 // The answer carries the profile as everyone sees it now: no need to wait for the cache to run out.
                 val profile = reply.json?.optJSONObject("profile")?.let { runCatching { Profiles.parse(it) }.getOrNull() }
                 if (profile != null) ProfileBadge.changed(profile) else uid?.let { ProfileBadge.refresh(it) }
             } else {
-                Diary.w(id, "could not choose the badge: ${reply?.status} ${reply?.errorCode}")
+                Diary.w(id, "could not change the $what: ${reply?.status} ${reply?.errorCode}")
             }
             main.post { then(reply?.ok == true) }
         }

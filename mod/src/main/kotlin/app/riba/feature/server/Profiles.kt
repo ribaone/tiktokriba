@@ -9,15 +9,55 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * What the Riba server says about TikTok users (PublicProfile: badge, SCAM), by
+ * What the Riba server says about TikTok users (PublicProfile: badge, avatar
+ * frame, the name's style, SCAM), by
  * uid. Kept for 10 minutes; uids asked for close together go out as one batch
  * (POST /v1/users/batch, up to 100). Whoever asks gets an answer on the main
  * thread when it arrives.
  */
 object Profiles {
-    class Badge(val id: String, val name: String, val description: String, val iconUrl: String, val color: String?)
+    /**
+     * An item: a badge after the name ([kind] "badge"), a frame around the
+     * avatar ("frame"), or an effect ("effect": the right to the name's
+     * animation [effect]). [hint]: how to get it, for items in the catalog.
+     */
+    class Badge(
+        val id: String, val name: String, val description: String, val iconUrl: String, val color: String?,
+        val kind: String = "badge", val effect: String? = null, val hint: String? = null,
+    ) {
+        val isFrame get() = kind == "frame"
+        val isEffect get() = kind == "effect"
+    }
     class Scam(val reason: String, val markedAt: String)
-    class Profile(val uid: String, val badge: Badge?, val scam: Scam?)
+    /**
+     * How the name is drawn: [colors] (one, or a gradient from the first to the
+     * last), a [glow] in them, and an [animation]: "none", "flow" (the gradient
+     * runs along the name), "shimmer" (a light passes over it), "pulse" (the
+     * glow breathes), "rainbow" (the colours go round the colour wheel).
+     */
+    data class NameStyle(val colors: List<Int>, val glow: Boolean, val animation: String) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("colors", JSONArray(colors.map { String.format("#%06x", it and 0xFFFFFF) }))
+            .put("glow", glow).put("animation", animation)
+
+        companion object {
+            val ANIMATIONS = listOf("none", "flow", "shimmer", "pulse", "rainbow")
+
+            fun parse(json: JSONObject): NameStyle? {
+                val list = json.optJSONArray("colors") ?: return null
+                val colors = (0 until list.length()).mapNotNull { i ->
+                    list.optString(i).takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { 0xFF000000.toInt() or it.substring(1).toInt(16) }
+                }.take(4)
+                if (colors.isEmpty()) return null
+                val animation = json.optString("animation").takeIf { it in ANIMATIONS } ?: "none"
+                return NameStyle(colors, json.optBoolean("glow"), animation)
+            }
+        }
+    }
+    class Profile(val uid: String, val badge: Badge?, val scam: Scam?, val frame: Badge? = null, val nameStyle: NameStyle? = null) {
+        /** Something of it is drawn next to, on or around the name. */
+        val marksName get() = badge != null || scam != null || nameStyle != null
+    }
 
     private class Entry(val profile: Profile, val at: Long)
 
@@ -27,7 +67,7 @@ object Profiles {
 
     private val cache = ConcurrentHashMap<String, Entry>()
     private val waiting = mutableMapOf<String, MutableList<(Profile) -> Unit>>()
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var scheduled = false
 
     /** The cached profile of [uid] if still fresh. */
@@ -75,11 +115,16 @@ object Profiles {
     }
 
     fun parseBadge(it: JSONObject) =
-        Badge(it.getString("id"), it.getString("name"), it.optString("description"), it.getString("iconUrl"), it.optString("color").takeIf { c -> c.startsWith("#") })
+        Badge(it.getString("id"), it.getString("name"), it.optString("description"), it.getString("iconUrl"),
+            it.optString("color").takeIf { c -> c.startsWith("#") }, it.optString("kind").ifEmpty { "badge" },
+            it.optString("effect").takeIf { e -> e in NameStyle.ANIMATIONS && e != "none" },
+            it.optString("hint").takeIf { h -> h.isNotBlank() && h != "null" })
 
     fun parse(json: JSONObject): Profile = Profile(
         uid = json.getString("uid"),
         badge = json.optJSONObject("badge")?.let(::parseBadge),
-        scam = json.optJSONObject("scam")?.let { Scam(it.getString("reason"), it.getString("markedAt")) }
+        scam = json.optJSONObject("scam")?.let { Scam(it.getString("reason"), it.getString("markedAt")) },
+        frame = json.optJSONObject("frame")?.let(::parseBadge)?.takeIf { it.isFrame },
+        nameStyle = json.optJSONObject("nameStyle")?.let(NameStyle::parse),
     )
 }

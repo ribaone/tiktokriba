@@ -4,14 +4,15 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import app.riba.core.Diary
 import app.riba.core.Env
 import app.riba.core.Reflect
 import app.riba.feature.Feature
+import app.riba.hook.HookCall
 import app.riba.hook.Hooks
+import app.riba.hook.MethodHook
 import app.riba.ui.Glyph
 import app.riba.ui.Strings
 import java.lang.reflect.InvocationHandler
@@ -31,14 +32,19 @@ import java.lang.reflect.Proxy
  * built on one of the panel's own actions that knows the post (the save action
  * when there is one): every question TikTok asks it gets that action's answer,
  * except its key, that it is shown, and its tap (whichever of its (View or
- * Context, share package) calls the panel makes), which runs ours. Its label and
- * icon are set on the row TikTok binds for it.
+ * Context, share package) calls the panel makes), which runs ours. In the share
+ * panel TikTok draws its icon itself, like its own ones (tinted, on the round
+ * backdrop): it does so only for keys it knows, so while a row is bound ours
+ * answers with [KNOWN_KEY].
  */
 object SharePanel : Feature {
     override val id = "details"
 
     private const val AWEME = "com.ss.android.ugc.aweme.feed.model.Aweme"
     private const val SKELETON = "com.ss.android.ugc.aweme.share.core.ui.SkeletonSharePanelFragment"
+
+    /** A key TikTok draws an icon for, and takes that icon from the action (some keys have a fixed one). */
+    private const val KNOWN_KEY = "save"
 
     /** One action of the mod: [tap] gets the activity and the post (Aweme). */
     class Action(
@@ -48,6 +54,8 @@ object SharePanel : Feature {
         /** TikTok's own icon (a raw resource name) for panels that take icons as resources. */
         val rawIcon: String,
         val shown: () -> Boolean = { true },
+        /** Whether this post (Aweme) gets it. */
+        val fits: (Any) -> Boolean = { true },
         val tap: (Activity, Any) -> Unit,
     )
 
@@ -59,14 +67,20 @@ object SharePanel : Feature {
     }
 
     init {
-        add(Action("riba_details", { it.details }, { Glyph.info(it) }, "icon_clipboard_two_bars_ltr") { activity, aweme -> DetailsSheet.show(activity, aweme) })
+        add(Action("riba_details", { it.details }, { Glyph.info(it) }, "icon_info_circle") { activity, aweme -> DetailsSheet.show(activity, aweme) })
     }
 
     private class Handler(val action: Action, val template: Any, val aweme: Any) : InvocationHandler {
+        /** TikTok is binding this action's row right now. */
+        var binding = false
+
+        /** TikTok drew the icon itself when it bound the row: leave it as it is. */
+        var drawn = false
+
         override fun invoke(proxy: Any, method: Method, args: Array<out Any?>?): Any? {
             val params = method.parameterTypes
             return when {
-                method.name == "key" -> action.key
+                method.name == "key" -> if (binding) KNOWN_KEY else action.key
                 method.name == "enable" -> true
                 method.name == "equals" -> proxy === args?.getOrNull(0)
                 method.name == "hashCode" -> System.identityHashCode(proxy)
@@ -95,10 +109,11 @@ object SharePanel : Feature {
                     if (app.riba.BuildConfig.DEV) Diary.i(id, "${action.key}: ${method.name} -> $theirs")
                     if (theirs is Int && isPicture(theirs)) iconRes(action) ?: theirs else theirs
                 }
-                method.returnType == Void.TYPE && params.firstOrNull() == android.widget.ImageView::class.java -> {
-                    val image = args?.get(0) as? android.widget.ImageView
-                    image?.setImageDrawable(action.icon(0xFF161823.toInt()))
-                    if (app.riba.BuildConfig.DEV) Diary.i(id, "${action.key}: ${method.name} (icon set)")
+                // A row came on screen. The list panel has no icon for us yet, and tints
+                // whatever it shows, so the colour here doesn't matter.
+                method.returnType == Void.TYPE && params.firstOrNull() == ImageView::class.java -> {
+                    if (!drawn) (args?.get(0) as? ImageView)?.setImageDrawable(action.icon(0xFF161823.toInt()))
+                    if (app.riba.BuildConfig.DEV) Diary.i(id, "${action.key}: ${method.name} (drawn by TikTok: $drawn)")
                     null
                 }
                 else -> {
@@ -148,7 +163,7 @@ object SharePanel : Feature {
 
     /** Our actions, built on [template] (an action of the panel that knows the post), for [list]'s panel. */
     private fun ours(actionType: Class<*>, template: Any, aweme: Any): List<Any> =
-        actions.filter { runCatching { it.shown() }.getOrDefault(false) }
+        actions.filter { runCatching { it.shown() && it.fits(aweme) }.getOrDefault(false) }
             .map { Proxy.newProxyInstance(actionType.classLoader, arrayOf(actionType), Handler(it, template, aweme)) }
 
     override fun wants(env: Env) = env.isMainProcess
@@ -187,14 +202,22 @@ object SharePanel : Feature {
             }
         } != null
 
-        val labelled = if (bind != null && listField != null) {
-            Hooks.after(bind) { call ->
-                val position = call.args[1] as? Int ?: return@after
-                val item = (listField.get(call.thisObject) as? List<*>)?.getOrNull(position)
-                if (!isOurs(item)) return@after
-                val row = Reflect.field(call.args[0]!!, "itemView")?.get(call.args[0]) as? View ?: return@after
-                dress(row, (Proxy.getInvocationHandler(item) as Handler).action)
-            } != null
+        val icons = if (bind != null && listField != null) {
+            fun handler(call: HookCall): Handler? {
+                val item = (listField.get(call.thisObject) as? List<*>)?.getOrNull(call.args[1] as? Int ?: return null)
+                return if (isOurs(item)) Proxy.getInvocationHandler(item) as Handler else null
+            }
+            Hooks.hook(bind, object : MethodHook() {
+                override fun before(call: HookCall) {
+                    handler(call)?.binding = true
+                }
+
+                override fun after(call: HookCall) {
+                    val ours = handler(call) ?: return
+                    ours.binding = false
+                    ours.drawn = call.throwable == null && iconRes(ours.action) != null
+                }
+            }) != null
         } else {
             false
         }
@@ -240,28 +263,12 @@ object SharePanel : Feature {
                 } != null
             }
         } ?: 0
-        Diary.i(id, "panel: $added, label: $labelled, model: $model, skeleton: $built")
+        Diary.i(id, "panel: $added, icons: $icons, model: $model, skeleton: $built")
         return added
     }
 
     private fun isOurs(item: Any?): Boolean =
         item != null && Proxy.isProxyClass(item.javaClass) && Proxy.getInvocationHandler(item) is Handler
-
-    /** The row TikTok bound for one of our actions: its label and icon. */
-    private fun dress(row: View, action: Action) {
-        val label = first(row) { it is TextView } as? TextView ?: return
-        label.text = action.label(Strings.of(row.resources))
-        // TikTok's icons sit inside a round backdrop, at about half its size.
-        val icon = first(row) { it is ImageView } as? ImageView ?: return
-        val inset = (minOf(icon.width, icon.height).takeIf { it > 0 } ?: icon.resources.displayMetrics.density.times(48).toInt()) / 4
-        icon.setImageDrawable(android.graphics.drawable.InsetDrawable(action.icon(label.currentTextColor), inset))
-    }
-
-    private fun first(view: View, match: (View) -> Boolean): View? {
-        if (match(view)) return view
-        if (view is ViewGroup) for (i in 0 until view.childCount) first(view.getChildAt(i), match)?.let { return it }
-        return null
-    }
 
     private fun activityOf(context: Context?): Activity? {
         var c = context

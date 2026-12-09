@@ -289,6 +289,15 @@ class Glyph(private val color: Int, stroke: Float = 1.75f, fill: Boolean = false
             addCircle(12f, 12f, 3f, Path.Direction.CW)
         }
 
+        fun lock(color: Int) = Glyph(color) {
+            addRoundRect(5.5f, 10.5f, 18.5f, 20f, 2.5f, 2.5f, Path.Direction.CW)
+            moveTo(8.5f, 10.5f); lineTo(8.5f, 7.5f)
+            cubicTo(8.5f, 5.5f, 10f, 4f, 12f, 4f)
+            cubicTo(14f, 4f, 15.5f, 5.5f, 15.5f, 7.5f)
+            lineTo(15.5f, 10.5f)
+            moveTo(12f, 14f); lineTo(12f, 16.5f)
+        }
+
         fun person(color: Int) = Glyph(color) {
             addCircle(12f, 8.5f, 3.8f, Path.Direction.CW)
             moveTo(4.5f, 20f)

@@ -69,10 +69,16 @@ object ProfileBadge : Feature {
         main.post { redraw(profile) }
     }
 
-    /** Main thread: the profile header's marks and the marks after names (comments, feed, chats, your profile). */
+    /** Main thread: every name and avatar on screen drawn again (a setting of how they are drawn changed). */
+    fun restyle() {
+        (Marks.uids() + AvatarFrames.uids()).forEach { uid -> Profiles.cached(uid)?.let(::redraw) }
+    }
+
+    /** Main thread: the profile header's marks, the marks after and styles of names (comments, feed, chats, profiles), and avatar frames. */
     private fun redraw(profile: Profiles.Profile) {
         synchronized(labels) { labels.filterValues { it == profile.uid }.keys.toList() }.forEach { keep(it, profile) }
         Marks.redraw(profile.uid, profile)
+        AvatarFrames.redraw(profile.uid, profile)
     }
     private val main = Handler(Looper.getMainLooper())
 
@@ -84,22 +90,27 @@ object ProfileBadge : Feature {
         // name) is there instead. When it is made, and each time it resumes (it is a
         // lifecycle observer), the marks are looked for as on someone else's profile.
         env.findClass(OWN_MENU)?.let { menu ->
-            fun start(component: Any) {
+            // The menu's icon comes a moment after the component, later on a busy start: looked for for 4 s.
+            fun start(component: Any, attempt: Int = 0) {
                 val icon = ProfileCopy.iconOf(component)
                 if (icon == null) {
-                    main.postDelayed({ ProfileCopy.iconOf(component)?.let { show(component, it, 0) } }, 500)
+                    if (attempt < 12) main.postDelayed({ start(component, attempt + 1) }, 350)
+                    else Diary.w(id, "own profile: no menu icon")
                     return
                 }
+                if (attempt > 0) Diary.i(id, "own profile: menu icon after ${attempt * 350} ms")
                 icon.post { show(component, icon, 0) }
             }
+            var hooked = 0
             menu.declaredMethods.firstOrNull { it.name == "onCreate" && it.parameterTypes.isEmpty() }?.let { created ->
-                Hooks.after(created) { call -> call.thisObject?.let(::start) }
+                if (Hooks.after(created) { call -> call.thisObject?.let(::start) } != null) hooked++
             }
             menu.declaredMethods.firstOrNull { it.name == "onStateChanged" && it.parameterTypes.size == 2 }?.let { changed ->
-                Hooks.after(changed) { call ->
-                    if (call.args[1]?.toString() == "ON_RESUME") call.thisObject?.let(::start)
-                }
+                if (Hooks.after(changed) { call ->
+                        if (call.args[1]?.toString() == "ON_RESUME") call.thisObject?.let(::start)
+                    } != null) hooked++
             }
+            Diary.i(id, "own profile menu: $hooked hooks")
         }
         return true
     }
@@ -123,6 +134,61 @@ object ProfileBadge : Feature {
         val label = inRow(found) ?: return "no row for '@$handle'"
         synchronized(labels) { labels[label] = uid }
         Profiles.get(uid) { profile -> keep(label, profile) }
+        val nickname = (Reflect.call(user, "getNickname") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        decorate(bell, uid, nickname, 0)
+        return null
+    }
+
+    /**
+     * The profile's big name in its owner's style, and the frame around the big
+     * avatar: the name is the header's view showing [nickname], the avatar the
+     * largest avatar view in the header. Either may come late: tries for 6 s.
+     * [bell]: a view of the header to look from (your own profile: the @username).
+     */
+    fun decorate(bell: View, uid: String, nickname: String?, attempt: Int = 0, named: Boolean = false, framed: Boolean = false) {
+        var styled = named || nickname == null
+        var around = framed
+        if (!styled) nameView(bell, nickname!!)?.let { Marks.apply(it, uid, marks = false); styled = true }
+        if (!around) AvatarFrames.near(bell, 8)?.takeIf { it.width > 0 }?.let { avatar ->
+            AvatarFrames.put(avatar, uid)
+            around = true
+            if (attempt == 0 || !framed) Diary.i(id, "header avatar: ${avatar.javaClass.simpleName} ${avatar.width}px")
+        }
+        if (styled && around) return
+        if (attempt < 20 && bell.isAttachedToWindow) bell.postDelayed({ decorate(bell, uid, nickname, attempt + 1, styled, around) }, 300)
+        else {
+            // What names there are in the header, to see where the name went.
+            val texts = mutableListOf<String>()
+            fun walk(v: View) {
+                if (v is TextView && v.isShown && !v.text.isNullOrBlank() && texts.size < 12) texts += "${v.javaClass.simpleName}=${v.text.take(20)}"
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            if (!styled) (generateSequence(bell as View?) { it.parent as? View }.take(6).lastOrNull())?.let(::walk)
+            Diary.i(id, "header of $uid: name ${if (styled) "styled" else "'$nickname' not found in $texts"}, avatar ${if (around) "found" else "not found"}")
+        }
+    }
+
+    /**
+     * The header's view showing [nickname]. TikTok draws pictures into the name's
+     * text (the verified check, the arrow of your own accounts' list) as image
+     * spans over placeholder characters: those do not count.
+     */
+    private fun nameView(bell: View, nickname: String): TextView? {
+        fun shown(view: View): String? {
+            val text = (view as? TextView)?.text ?: return null
+            val plain = StringBuilder(text)
+            if (text is android.text.Spanned) {
+                text.getSpans(0, text.length, android.text.style.ReplacementSpan::class.java).forEach { span ->
+                    for (i in text.getSpanStart(span) until text.getSpanEnd(span)) plain.setCharAt(i, '\uFFFC')
+                }
+            }
+            return Marks.nameOf(plain.toString().replace("\uFFFC", "")).trim()
+        }
+        var node = bell.parent as? ViewGroup
+        while (node != null) {
+            find(node) { it is TextView && it.isShown && shown(it) == nickname }?.let { return it as TextView }
+            node = node.parent as? ViewGroup
+        }
         return null
     }
 

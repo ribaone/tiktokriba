@@ -156,8 +156,75 @@ class PromoPage : Page() {
         return root
     }
 
+    /** The frame the code gave, around your own avatar, and trying it on in the inventory. */
+    private fun frameSuccess(screen: RibaScreen, frame: Profiles.Badge): View {
+        val kit = screen.kit
+        val p = screen.palette
+        val s = screen.strings
+        val side = (kit.dp(72) * app.riba.feature.server.AvatarFrames.SCALE).toInt()
+        return kit.vertical().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = kit.rounded(p.card, 12)
+            setPadding(kit.dp(16), kit.dp(20), kit.dp(16), kit.dp(16))
+            layoutParams = kit.fullWidth(top = kit.dp(20))
+            addView(app.riba.ui.FramePreview(screen.activity, kit.dp(72), p.divider).apply { show(frame) }, LinearLayout.LayoutParams(side, side))
+            addView(kit.text(s.promoFrameDone(frame.name), Tux.Font.BODY_SEMIBOLD).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, kit.dp(12), 0, 0)
+            })
+            frame.description.takeIf { it.isNotBlank() }?.let {
+                addView(kit.text(it, Tux.Font.P2, p.textSecondary).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, kit.dp(4), 0, 0)
+                })
+            }
+            addView(kit.text(s.promoFrameInInventory, Tux.Font.CAPTION, p.textSecondary).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, kit.dp(8), 0, 0)
+            })
+            addView(kit.button(s.promoFrameTry, primary = false) { screen.push(BadgePage(BadgePage.FRAMES, trying = frame.id)) }.apply {
+                background = kit.rounded(p.background, 8)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = kit.dp(16)
+            })
+        }
+    }
+
+    /** The effect the code gave: your name moving that way, and putting it on in Name style. */
+    private fun effectSuccess(screen: RibaScreen, effect: Profiles.Badge): View {
+        val kit = screen.kit
+        val p = screen.palette
+        val s = screen.strings
+        val animation = effect.effect ?: "none"
+        val user = app.riba.core.Account.user(app.riba.Riba.env)
+        val name = (app.riba.core.Reflect.call(user, "getNickname") as? String)?.takeIf { it.isNotBlank() } ?: "TikTok Riba"
+        val style = (RibaAccount.nameStyle() ?: NameStylePage.DEFAULT).copy(animation = animation)
+        return kit.vertical().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = kit.rounded(p.card, 12)
+            setPadding(kit.dp(16), kit.dp(20), kit.dp(16), kit.dp(16))
+            layoutParams = kit.fullWidth(top = kit.dp(20))
+            addView(NameStylePage.sample(screen, name, style, Tux.Font.LARGE, p.text))
+            addView(kit.text(s.promoEffectDone(effect.name), Tux.Font.BODY_SEMIBOLD).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, kit.dp(12), 0, 0)
+            })
+            addView(kit.text(s.motionName(animation), Tux.Font.P2, p.textSecondary).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, kit.dp(4), 0, 0)
+            })
+            addView(kit.button(s.promoEffectUse, primary = false) { screen.push(NameStylePage(animation)) }.apply {
+                background = kit.rounded(p.background, 8)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = kit.dp(16)
+            })
+        }
+    }
+
     /** The badge the code gave: its picture, name and what it is for, and showing it next to the name. */
     private fun success(screen: RibaScreen, badge: Profiles.Badge): View {
+        if (badge.isFrame) return frameSuccess(screen, badge)
+        if (badge.isEffect) return effectSuccess(screen, badge)
         val kit = screen.kit
         val p = screen.palette
         val s = screen.strings
@@ -201,7 +268,11 @@ class PromoPage : Page() {
     }
 
     private fun text(s: Strings, answer: RibaAccount.Promo) = when (answer) {
-        is RibaAccount.Promo.Done -> s.promoDone(answer.badge.name)
+        is RibaAccount.Promo.Done -> when {
+            answer.badge.isFrame -> s.promoFrameDone(answer.badge.name)
+            answer.badge.isEffect -> s.promoEffectDone(answer.badge.name)
+            else -> s.promoDone(answer.badge.name)
+        }
         RibaAccount.Promo.NotFound -> s.promoNotFound
         RibaAccount.Promo.Redeemed -> s.promoRedeemed
         RibaAccount.Promo.Used -> s.promoUsed

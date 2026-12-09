@@ -61,8 +61,8 @@ object AbFlags : Feature {
     override fun wants(env: Env) = env.isMainProcess
 
     override fun install(env: Env): Boolean {
-        val set = effective()
-        if (set.isEmpty() || !Prefs.flagsOn) return true
+        val set = (if (Prefs.flagsOn) effective() else emptyMap()) + app.riba.feature.upload.UploadQuality.flags()
+        if (set.isEmpty()) return true
         if (!crashGuard(env)) return true
 
         val reader = env.target.anchor("flags.read")?.let(env::findClass)
@@ -78,7 +78,8 @@ object AbFlags : Feature {
                 val own = call.result
                 if (own is Boolean) seen[key] = own
                 val want = overrides[key] ?: return@after
-                fitted(own, want)?.let {
+                val fit = fitted(own, want) ?: (want as? String)?.let { json(key, own, it, call.args.firstNotNullOfOrNull { a -> a as? Class<*> }) }
+                fit?.let {
                     call.result = it
                     if (applied.add(key)) Diary.i(id, "$key: TikTok $own, now $it")
                 }
@@ -110,12 +111,40 @@ object AbFlags : Feature {
      * A set value in the type TikTok asked for: the same flag is read as a number
      * in one place and as yes/no in another. Null leaves TikTok's answer (objects).
      */
-    private fun fitted(own: Any?, want: Any): Any? = when (own) {
+    private fun fitted(own: Any?, want: Any): Any? = if (want is Change) want.of(own) else when (own) {
         is Boolean -> want as? Boolean ?: (want as? Number)?.let { it.toLong() != 0L }
         is Int -> (want as? Number)?.toInt() ?: (want as? Boolean)?.let { if (it) 1 else 0 }
         is Long -> (want as? Number)?.toLong() ?: (want as? Boolean)?.let { if (it) 1L else 0L }
+        is Float -> (want as? Number)?.toFloat()
+        is Double -> (want as? Number)?.toDouble()
         is String -> want as? String
         else -> null
+    }
+
+    /** A flag set to something made from TikTok's own answer. */
+    class Change(val of: (Any?) -> Any?)
+
+    private val objects = ConcurrentHashMap<String, Any>()
+
+    /**
+     * A flag that is an object: TikTok's own answer with the fields [want] (JSON)
+     * names changed, made by TikTok's Gson; null leaves TikTok's answer.
+     */
+    private fun json(key: String, own: Any?, want: String, asked: Class<*>?): Any? {
+        if (!want.startsWith("{")) return null
+        val type = own?.javaClass ?: asked ?: return null
+        if (type.isPrimitive || type.name.startsWith("java.")) return null
+        objects[key]?.let { if (type.isInstance(it)) return it }
+        return runCatching {
+            val gsonType = Class.forName("com.google.gson.Gson", true, type.classLoader)
+            val gson = gsonType.getDeclaredConstructor().newInstance()
+            val utils = Class.forName("com.bytedance.mt.protector.impl.GsonProtectorUtils", true, type.classLoader)
+            val now = own?.let { utils.getMethod("toJson", gsonType, Any::class.java).invoke(null, gson, it) as? String } ?: "{}"
+            val merged = org.json.JSONObject(now)
+            val change = org.json.JSONObject(want)
+            change.keys().forEach { merged.put(it, change.get(it)) }
+            utils.getMethod("fromJson", gsonType, String::class.java, Class::class.java).invoke(null, gson, merged.toString(), type)
+        }.onFailure { Diary.w(id, "$key: could not make the object", it) }.getOrNull()?.also { objects[key] = it }
     }
 
     /** Every flag TikTok declares, by name. Slow the first time (~20 000 entries): call off the main thread. */
@@ -185,6 +214,7 @@ object AbFlags : Feature {
             return true
         }
         Prefs.flagsOn = false
+        Prefs.uploadQuality = false
         Prefs.experimentCrashes = 0
         Diary.w(id, "TikTok crashed $streak times in a row with flags set by hand; they are not applied now")
         onFirstScreen(env) { activity ->

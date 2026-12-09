@@ -16,7 +16,9 @@ import app.riba.feature.Feature
 import app.riba.hook.Hooks
 
 /**
- * Badges and SCAM marks (Marks) next to people's names outside their profile:
+ * Badges and SCAM marks (Marks) next to people's names outside their profile,
+ * the names drawn in their owners' styles, and avatar frames (AvatarFrames) on
+ * the avatars next to those names:
  *  - comments: a row (BaseCommentCell / CommentItemCell, real names) binds a
  *    Comment, whose getUser() is the author; the mark goes on the view showing
  *    their name;
@@ -24,7 +26,14 @@ import app.riba.hook.Hooks
  *    (VideoItemParams) and holds the TuxTextViews with the author's name;
  *  - the chat title: BaseSingleChatTitleBarCenterAssem (real name) shows the
  *    other person's name; who that is comes from the chat's id (0:1:uid:uid) in
- *    the chat screen's extras.
+ *    the chat screen's extras;
+ *  - lists of people (followers and following, friends to add, searching the
+ *    inbox, notifications...): most of TikTok's lists are PowerList, whose rows
+ *    (PowerCell, real name) all bind through one method. A row whose item holds
+ *    a User (in it, or one or two steps in) and shows that user's name alone in
+ *    a view gets the style there and the frame on its avatar. A name inside a
+ *    sentence ("X liked your video") is left alone: the style would run over
+ *    the whole sentence.
  */
 object NameMarks : Feature {
     override val id = "namemarks"
@@ -38,6 +47,10 @@ object NameMarks : Feature {
     private const val INBOX_CELL = "com.ss.android.ugc.aweme.im.chatlist.impl.ui.viewholder.chatlistvo.ChatListSingleChatVH"
     private const val IM_USER = "com.ss.android.ugc.aweme.im.contacts.api.model.IMUser"
     private const val PROFILE_USERNAME = "com.ss.android.ugc.profile.business.ur.platform.AccountUserNameProtocol"
+    private const val RECYCLER = "androidx.recyclerview.widget.RecyclerView"
+    private const val LIVE_USER = "com.bytedance.android.live.base.model.user.User"
+    private const val POWER_CELL = "com.bytedance.ies.powerlist.PowerCell"
+    private const val USER = "com.ss.android.ugc.aweme.profile.model.User"
 
     override fun wants(env: Env) = env.isMainProcess
 
@@ -110,6 +123,40 @@ object NameMarks : Feature {
                     } != null) hooked++
             }
         }
+        // Lists of people: every PowerList row, after it binds its item.
+        val user = listOfNotNull(env.findClass(USER), env.findClass(LIVE_USER)).takeIf { it.isNotEmpty() }?.let(Users::Kinds)
+        val powerCell = env.findClass(POWER_CELL)
+        // Other lists (searching people, among others): any RecyclerView row once its
+        // adapter bound it, when the row keeps the User it shows.
+        // RecyclerView.Adapter is renamed in TikTok's build; RecyclerView itself is not, and says what its adapter is.
+        val adapterType = env.findClass(RECYCLER)?.let { rv -> runCatching { rv.getMethod("getAdapter").returnType }.getOrNull() }
+        if (user != null) adapterType?.let { adapter ->
+            adapter.declaredMethods.firstOrNull { it.name == "bindViewHolder" && it.parameterTypes.size == 2 }?.let { bind ->
+                if (Hooks.after(bind) { call ->
+                        val holder = call.args[0] ?: return@after
+                        if (powerCell?.isInstance(holder) == true) return@after
+                        val type = holder.javaClass.name
+                        if (type.startsWith("com.ss.android.ugc.aweme.comment") || type.startsWith("com.ss.android.ugc.aweme.im.")) return@after
+                        val who = Users.of(holder, user) ?: return@after
+                        val row = Reflect.field(holder, "itemView")?.get(holder) as? View ?: return@after
+                        markUser(row, who, exact = true, place = "list ${holder.javaClass.simpleName}")
+                    } != null) hooked++
+            }
+        }
+        if (user != null) powerCell?.let { cell ->
+            cell.declaredMethods.firstOrNull { it.name.startsWith("bindItem") && it.parameterTypes.size == 1 }?.let { bind ->
+                if (Hooks.after(bind) { call ->
+                        val holder = call.thisObject ?: return@after
+                        // Comments and the inbox have their own, which know whose name is whose.
+                        val type = holder.javaClass.name
+                        if (type.startsWith("com.ss.android.ugc.aweme.comment") || type.startsWith("com.ss.android.ugc.aweme.im.")) return@after
+                        val item = call.args[0] ?: return@after
+                        val who = Users.of(item, user) ?: return@after
+                        val row = Reflect.field(holder, "itemView")?.get(holder) as? View ?: return@after
+                        markUser(row, who, exact = true, place = "list ${holder.javaClass.simpleName}")
+                    } != null) hooked++
+            }
+        }
         // Your own profile: its @username component (real name) hands out the view with
         // the username (a no-argument method returning TuxTextView) and is told the name.
         // Someone else's profile is ProfileBadge's.
@@ -134,7 +181,12 @@ object NameMarks : Feature {
                     val shown = mutableListOf<TextView>()
                     val name = Marks.nameOf(handle)
                     collect(label.rootView, shown) { v -> v is TextView && v.isShown && v.text?.let { Marks.nameOf(it.toString()) } == name }
-                    shown.forEach { Marks.apply(it, me) }
+                    shown.forEach { Marks.apply(it, me, style = false) }
+                    // The big name above and the avatar beside it: in your style and frame.
+                    shown.firstOrNull()?.let { at ->
+                        val nickname = (Reflect.call(Account.user(env), "getNickname") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                        ProfileBadge.decorate(at, me, nickname)
+                    }
                     shown.isNotEmpty()
                 }
             }
@@ -167,25 +219,68 @@ object NameMarks : Feature {
             if (app.riba.BuildConfig.DEV && (left == 0 || shown.isNotEmpty())) Diary.i(id, "chat title $names: uid $uid, ${shown.size} view(s)")
             if (uid == null || shown.isEmpty()) return@retry false
             shown.forEach { Marks.apply(it, uid) }
+            frame("chat title", AvatarFrames.near(anchor, 5), uid)
             true
         }
     }
 
     /** [text] without the invisible marks TikTok puts around names (text direction, the verified check). */
+    /**
+     * Where [name] ends in [text] when the text starts with it and a space follows
+     * (a sentence about them), counting the direction marks TikTok wraps names in
+     * (\u200E, \u2068 ... \u2069); null when it does not start so.
+     */
+    internal fun leadingName(text: String, name: String): Int? {
+        fun mark(c: Char) = c in '\u200E'..'\u200F' || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
+        var i = 0
+        var j = 0
+        while (j < name.length) {
+            if (i >= text.length) return null
+            when {
+                text[i] == name[j] -> { i++; j++ }
+                mark(text[i]) -> i++
+                else -> return null
+            }
+        }
+        while (i < text.length && mark(text[i])) i++
+        return i.takeIf { it < text.length && text[it] == ' ' }
+    }
+
     private fun plain(text: String) = text.replace(Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFFFC]"), "").trim()
 
     /** In a comment [row], the view showing [user]'s name gets their marks. */
-    private fun markUser(row: View, user: Any?, shown: List<String> = emptyList()) {
+    /**
+     * [user]'s name in [row] gets their marks and style, their avatar there their frame.
+     * [exact]: only a view showing the name alone (lists, where names also sit in sentences).
+     */
+    private fun markUser(row: View, user: Any?, shown: List<String> = emptyList(), exact: Boolean = false, place: String = "row") {
         user ?: return
-        val uid = Reflect.call(user, "getUid")?.toString()?.takeIf { it.isNotBlank() && it != "0" } ?: return
+        // A stream's User (livesdk) has its id as getId and its @username as getDisplayId.
+        val uid = (Reflect.call(user, "getUid") ?: Reflect.call(user, "getIdStr") ?: Reflect.call(user, "getId"))
+            ?.toString()?.takeIf { it.isNotBlank() && it != "0" } ?: return
         val names = (shown + listOfNotNull(
             Reflect.call(user, "getNickname") as? String, Reflect.call(user, "getNickName") as? String,
             Reflect.call(user, "getDisplayName") as? String, Reflect.call(user, "getUniqueId") as? String,
+            Reflect.call(user, "getDisplayId") as? String,
         )).map(::plain).filter { it.isNotEmpty() }.distinct()
         if (names.isEmpty()) return
         // The row's name is set a moment after the bind: look for it a few times.
         retry(row, 10) { left ->
-            val label = find(row) { v -> v is TextView && v.text?.toString()?.let(::plain)?.let { t -> names.any { t.startsWith(it) } } == true } as? TextView
+            val label = find(row) { v ->
+                v is TextView && v.text?.let { Marks.nameOf(it.toString()) }?.let(::plain)?.let { t -> names.any { if (exact) t == it else t.startsWith(it) } } == true
+            } as? TextView
+            if (label == null && exact) {
+                // A notice: the name starts a sentence. Only the name is styled, no marks after the sentence.
+                var leading = 0
+                val sentence = find(row) { v ->
+                    val text = (v as? TextView)?.text?.toString() ?: return@find false
+                    leading = names.firstNotNullOfOrNull { leadingName(text, it) } ?: return@find false
+                    true
+                } as? TextView ?: return@retry left == 0
+                Marks.apply(sentence, uid, leading = leading)
+                frame(place, AvatarFrames.largest(row), uid)
+                return@retry true
+            }
             if (label == null && left == 0 && app.riba.BuildConfig.DEV) {
                 val all = mutableListOf<TextView>()
                 collect(row, all) { it is TextView && !it.text.isNullOrBlank() }
@@ -193,8 +288,18 @@ object NameMarks : Feature {
             }
             label ?: return@retry false
             Marks.apply(label, uid)
+            frame(place, AvatarFrames.largest(row), uid)
             true
         }
+    }
+
+    /** Places where an avatar was looked for, to say once in the diary what was found there. */
+    private val told = HashSet<String>()
+
+    /** [avatar] (found at [place]) gets [uid]'s frame. */
+    private fun frame(place: String, avatar: View?, uid: String) {
+        if (told.add(place)) Diary.i(id, "avatar at $place: ${avatar?.let { "${it.javaClass.name} ${it.width}x${it.height}" } ?: "none"}")
+        avatar?.let { AvatarFrames.put(it, uid) }
     }
 
     /** The author's name on a video: the view with id "title" in the post's cell. */
@@ -215,6 +320,7 @@ object NameMarks : Feature {
             val label = find(node) { v -> v.id == titleId && v is TextView && v.text?.toString()?.let(::plain)?.let { t -> names.any { t.startsWith(it) } } == true } as? TextView
             if (label != null) {
                 Marks.apply(label, uid)
+                frame("video", AvatarFrames.near(anchor, 14), uid)
                 return true
             }
             node = node.parent as? ViewGroup

@@ -2,6 +2,8 @@ package app.riba.feature
 
 import app.riba.core.Env
 import app.riba.feature.account.GoogleSignIn
+import app.riba.feature.ads.SponsorBlock
+import app.riba.feature.ads.AdWordList
 import app.riba.feature.alias.PackageAlias
 import app.riba.feature.entry.ProfileMenuEntry
 import app.riba.feature.entry.SettingsEntry
@@ -16,6 +18,8 @@ import app.riba.feature.server.RibaAccount
 import app.riba.feature.server.News
 import app.riba.feature.server.Updates
 import app.riba.feature.feed.FeedFilter
+import app.riba.feature.feed.HideFrom
+import app.riba.feature.feed.InstantPause
 import app.riba.feature.feed.VideoStats
 import app.riba.feature.profile.OwnProfile
 import app.riba.feature.ghost.Ghost
@@ -35,6 +39,8 @@ import app.riba.feature.streak.AutoStreak
 import app.riba.feature.text.CommentCounts
 import app.riba.feature.text.CopyDescription
 import app.riba.feature.text.ExactDates
+import app.riba.feature.text.Subtitles
+import app.riba.feature.upload.UploadQuality
 import app.riba.feature.text.ProfileCopy
 import app.riba.feature.text.Timecodes
 import app.riba.feature.text.TypingAnim
@@ -102,6 +108,7 @@ internal val features: List<Feature> = listOf(
     SplashAds,
     MaxQuality,
     SeekEverywhere,
+    InstantPause,
     SoundSeek,
     SaveMenu,
     SharePanel,
@@ -110,11 +117,16 @@ internal val features: List<Feature> = listOf(
     AvatarSave,
     MusicSave,
     CopyDescription,
+    Subtitles,
+    HideFrom,
+    SponsorBlock,
+    AdWordList,
     TypingAnim,
     ExactDates,
     ProfileCopy,
     Timecodes,
     CommentCounts,
+    UploadQuality,
     VideoStats,
     OwnProfile,
     CleanLinks,

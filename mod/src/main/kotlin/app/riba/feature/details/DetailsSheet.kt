@@ -4,6 +4,7 @@ import android.app.Activity
 import android.widget.Toast
 import app.riba.core.Diary
 import app.riba.core.Reflect
+import app.riba.feature.feed.FeedFilter
 import app.riba.feature.region.Countries
 import app.riba.ui.Glyph
 import app.riba.ui.InfoSheet
@@ -106,7 +107,7 @@ class DetailsSheet private constructor(activity: Activity, private val aweme: An
             row(s.detailsCountries, geo?.takeIf { it.isNotEmpty() }?.joinToString(", ") { iso ->
                 Countries.byIso(iso.uppercase(Locale.ROOT))?.let { "${it.flag} ${it.displayName(s.locale)}" } ?: iso
             }, Glyph::globe),
-            row(s.detailsAd, if (Reflect.call(aweme, "isAd") == true || field(aweme, "hasEverAdvertised") == true) s.yes else null, Glyph::noAds),
+            row(s.detailsAd, if (FeedFilter.isAd(aweme) || field(aweme, "hasEverAdvertised") == true) s.yes else null, Glyph::noAds),
         )
 
         val music = Reflect.call(aweme, "getMusic")

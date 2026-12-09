@@ -389,17 +389,82 @@ class Strings private constructor(val locale: Locale) {
     )
 
     val filters = t("Feed filters", "Фильтры ленты")
-    val filtersHint = t("Hide LIVE, photos, stories, paid content, words", "Скрывать эфиры, фото, истории, платное, слова")
+    val filtersHint = t("Hide LIVE, photos, AI, words, languages, authors", "Скрывать эфиры, фото, ИИ, слова, языки, авторов")
     val sectionHide = t("Hide in the feed", "Скрывать в ленте")
     val hideLive = t("LIVE", "Прямые эфиры")
     val hidePhotos = t("Photo posts", "Фото-посты")
     val hideStories = t("Stories", "Истории")
     val hidePaid = t("Paid content and series", "Платный контент и сериалы")
+    val hideAi = t("Made with AI", "Сделанное с ИИ")
+    val hideAiHint = t("Posts TikTok labels as AI", "Посты, которые TikTok пометил как ИИ")
+    val sectionLanguages = t("Description language", "Язык описания")
+    val addLanguage = t("Language: English or en", "Язык: русский или ru")
+    val sectionCountries = t("Country of the post", "Страна публикации")
+    val addCountry = t("Country: France or FR", "Страна: Франция или FR")
+    val onlyThese = t("Only these", "Только эти")
+    val hideThese = t("Hide these", "Скрывать эти")
+    val unknownStays = t("Posts TikTok gives no data for stay", "Посты, о которых TikTok этого не сообщает, остаются")
+    val sectionAuthors = t("Hidden authors", "Скрытые авторы")
+    val addAuthor = t("Username", "Ник")
+    val sectionSounds = t("Hidden sounds", "Скрытые звуки")
+    val soundsHint = t("Add one with Share → Filter on a post", "Добавить: «Поделиться» → «Фильтр» на посте")
+    val minSeconds = t("Not shorter than, seconds", "Не короче, секунд")
+    val maxSeconds = t("Not longer than, seconds", "Не длиннее, секунд")
+    val filterPost = t("Filter", "Фильтр")
+    val hideAuthor = t("Hide this author", "Скрывать этого автора")
+    val hideSound = t("Hide this sound", "Скрывать этот звук")
+    val filterAdded = t("Hidden from new feed pages", "Скрыто в новых страницах ленты")
+    val noDoubleTap = t("No double tap", "Без двойного тапа")
+    val noDoubleTapHint = t("A tap pauses at once, two taps don't like", "Пауза сразу по нажатию, два нажатия не ставят лайк")
+    val uploadQuality = t("Upload in better quality", "Загрузка в лучшем качестве")
+    val uploadQualityHint = t("Your videos are compressed less; uploads get bigger. After a restart", "Ваши видео сжимаются меньше, файлы больше. После перезапуска")
+    val sponsorBlock = t("SponsorBlock", "Спонсорблок")
+    val sponsorBlockHint = t("Skips ads by words in the subtitles", "Пропускает рекламу по словам в субтитрах")
+    val adSkip = t("Skip ads in videos", "Пропускать рекламу в видео")
+    val adSkipNote = t(
+        "A word from the list gives the ad away, and the whole ad is skipped. Works in videos with subtitles, even when they are hidden.",
+        "Слово из списка выдаёт рекламу, и она пропускается целиком. Работает в видео с субтитрами, даже если они скрыты.",
+    )
+    val adWords = t("Ad words", "Рекламные слова")
+    val adAddWord = t("Word or phrase", "Слово или фраза")
+    val adWordsNote = t("Found with endings and small mistakes too. Skipped something that is no ad? The message shows the word: remove it here", "Находятся и с окончаниями, и с небольшими ошибками. Пропустило не рекламу? Слово видно в сообщении, уберите его здесь")
+    val adWordsReset = t("Drop my edits", "Убрать мои правки")
+    val adListUpdate = t("Update from the server", "Обновить с сервера")
+    fun adList(date: String?, n: Int): String {
+        val word = when {
+            n % 10 == 1 && n % 100 != 11 -> "слово"
+            n % 10 in 2..4 && n % 100 !in 12..14 -> "слова"
+            else -> "слов"
+        }
+        val count = t(if (n == 1) "1 word" else "$n words", "$n $word")
+        return if (date == null) t("Built-in list · $count", "Встроенный список · $count") else t("List of $date · $count", "Список от $date · $count")
+    }
+    val adListUpdating = t("Updating…", "Обновляю…")
+    val adListSame = t("The list is up to date", "Список уже свежий")
+    fun adListUpdated(added: Int, removed: Int) = t("List updated: +$added, −$removed", "Список обновлён: +$added, −$removed")
+    val adListFailed = t("The server did not answer. Try again later", "Сервер не ответил. Попробуйте позже")
+    val adListNote = t(
+        "The list comes from the server at the first start and after each update of the mod. Your own edits stay on top of it.",
+        "Список приходит с сервера при первом запуске и после каждого обновления мода. Ваши правки остаются поверх него.",
+    )
+    val adSkipped = t("Ad skipped", "Реклама пропущена")
+    val adGoBack = t("Go back", "Вернуть")
+    val subtitles = t("Subtitles", "Субтитры")
+    val subtitlesOriginal = t("original", "оригинал")
+    val subtitlesAuto = t("automatic", "автоматические")
+    val subtitlesCopy = t("Copy text", "Скопировать текст")
+    val subtitlesSave = t("Save as .srt", "Скачать .srt")
+    val subtitlesSaveHint = t("To Download/TikTok Riba", "В Download/TikTok Riba")
+    val subtitlesSaved = t("Subtitles saved", "Субтитры сохранены")
+    val subtitlesFailed = t("Could not load the subtitles", "Не удалось загрузить субтитры")
+    val saveCommentPhoto = t("Save photo", "Сохранить фото")
+    val saveCommentVoice = t("Save voice", "Сохранить голосовое")
+    val savedVoice = t("Voice comment saved", "Голосовой комментарий сохранён")
     val sectionWords = t("Words and hashtags", "Слова и хэштеги")
     val wordsHint = t("Posts whose description has any of these are hidden", "Посты, в описании которых есть любое из них, скрываются")
     val addWord = t("Add a word or #hashtag", "Добавить слово или #хэштег")
     val add = t("Add", "Добавить")
-    val sectionNumbers = t("Numbers and age", "Цифры и возраст")
+    val sectionNumbers = t("Numbers, age and length", "Цифры, возраст и длина")
     val minLikes = t("At least this many likes", "Не меньше лайков")
     val minViews = t("At least this many views", "Не меньше просмотров")
     val maxAgeDays = t("Not older than, days", "Не старше, дней")
@@ -461,6 +526,94 @@ class Strings private constructor(val locale: Locale) {
         "Бейджи выдаёт команда TikTok Riba. Выбранный бейдж видят рядом с вашим @ник другие пользователи мода.",
     )
     val badgeNotSaved = t("Couldn't save: no connection to the server", "Не сохранилось: нет связи с сервером")
+    val tabBadges = t("Badges", "Бейджи")
+    val tabFrames = t("Frames", "Рамки")
+    val myFrame = t("Avatar frame", "Рамка аватарки")
+    val myFrameHint = t("A frame others see around your avatar", "Рамка, которую другие видят вокруг вашей аватарки")
+    val framesOwned = t("Your frames", "Ваши рамки")
+    val frameNone = t("No frame", "Без рамки")
+    val frameNoneHint = t("Just your avatar", "Только аватарка")
+    val frameWorn = t("On now", "Надета")
+    val frameTrying = t("Preview", "Примерка")
+    val framePutOn = t("Put the frame on", "Надеть рамку")
+    val frameTakeOff = t("Take the frame off", "Снять рамку")
+    val framesEmpty = t(
+        "No frames yet. Frames come from promo codes and the TikTok Riba team.",
+        "Рамок пока нет. Их дают промокоды и команда TikTok Riba.",
+    )
+    val framesNote = t(
+        "Tap a frame to try it on. Others with the mod see the one you put on around your avatar: in comments, under videos, on your profile and in chats.",
+        "Нажмите на рамку, чтобы примерить. Надетую рамку видят вокруг вашей аватарки другие пользователи мода: в комментариях, под видео, в профиле и в чатах.",
+    )
+    val nameStyle = t("Name style", "Стиль имени")
+    val nameStyleHint = t("Colour, gradient, glow and animation of your name", "Цвет, градиент, свечение и анимация вашего имени")
+    val nameStyleOff = t("TikTok's", "Обычный")
+    val nameStyleOn = t("Yours", "Свой")
+    val nameStylePreview = t("How others see it", "Так видят другие")
+    val nameStylePresets = t("Ready-made", "Готовые")
+    val nameStyleColors = t("Your colours", "Свои цвета")
+    val nameStyleColorsHint = t(
+        "Up to four: two or more make a gradient. Tap a colour to change it, hold it to remove it.",
+        "До четырёх: из двух и больше получится градиент. Нажмите на цвет, чтобы поменять, удерживайте, чтобы убрать.",
+    )
+    val nameStyleHex = t("Colour code", "Код цвета")
+    val nameStyleHexHint = "#FE2C55"
+    val nameStyleGlow = t("Glow", "Свечение")
+    val nameStyleGlowHint = t("A soft light around the letters", "Мягкий свет вокруг букв")
+    val nameStyleMotion = t("Animation", "Анимация")
+    val motionNone = t("None", "Нет")
+    val motionFlow = t("Flow", "Перелив")
+    val motionShimmer = t("Shine", "Блик")
+    val motionPulse = t("Pulse", "Пульс")
+    val motionRainbow = t("Rainbow", "Радуга")
+    fun motionName(animation: String) = when (animation) {
+        "flow" -> motionFlow
+        "shimmer" -> motionShimmer
+        "pulse" -> motionPulse
+        "rainbow" -> motionRainbow
+        else -> motionNone
+    }
+    val needSupporter = t(
+        "A gradient of two or more colours is for those who supported the mod. You can try it here; to save, pick one colour or get the supporter badge.",
+        "Градиент из двух и больше цветов — для тех, кто поддержал мод. Здесь его можно примерить; чтобы сохранить, оставьте один цвет или получите бейдж саппортера.",
+    )
+    fun needEffect(animation: String) = t(
+        "The \u201C${motionName(animation)}\u201D animation comes with an effect from a promo code. You can try it here; it is saved once you have the effect.",
+        "Анимация «${motionName(animation)}» — это эффект, его дают промокоды. Здесь её можно примерить, сохранится она, когда эффект будет у вас.",
+    )
+    val howToGet = t("How to get it", "Как получить")
+    val locked = t("not yours yet", "пока не ваше")
+    val tabEffects = t("Effects", "Эффекты")
+    val effectsOwned = t("Your effects", "Ваши эффекты")
+    val effectsEmpty = t(
+        "No effects yet. An effect unlocks an animation of your name: flow, shine, pulse or rainbow. Promo codes give them.",
+        "Эффектов пока нет. Эффект открывает анимацию имени: перелив, блик, пульс или радугу. Их дают промокоды.",
+    )
+    val effectsNote = t(
+        "Tap an effect to put it on your name in Name style.",
+        "Нажмите на эффект, чтобы включить его в «Стиле имени».",
+    )
+    val catalog = t("You can get", "Можно получить")
+    val catalogNote = t(
+        "What the TikTok Riba team gives out now, and how. Frames can be tried on before you have them.",
+        "Что сейчас раздаёт команда TikTok Riba и как это получить. Рамки можно примерить заранее.",
+    )
+    val frameNotYours = t("This frame is not yours yet", "Этой рамки у вас пока нет")
+    val othersStyles = t("Others' styles and frames", "Стили и рамки других")
+    val othersStylesHint = t(
+        "Colours of names and avatar frames other people chose. Yours are always shown",
+        "Цвета имён и рамки аватарок, которые выбрали другие. Ваши видны всегда",
+    )
+    val styleMotion = t("Animated names", "Анимация имён")
+    val styleMotionHint = t("Off: names are drawn still, which saves battery", "Выключено: имена рисуются без движения, бережёт батарею")
+    val looks = t("Looks", "Внешний вид")
+    val nameStyleSave = t("Save", "Сохранить")
+    val nameStyleReset = t("Back to TikTok's", "Вернуть обычный")
+    val nameStyleSaved = t("Saved. Others will see it within 10 minutes", "Сохранено. Другие увидят в течение 10 минут")
+    val nameStyleNote = t(
+        "Everyone with TikTok Riba sees your name like this: in comments, under videos, on your profile and in chats.",
+        "Так ваше имя видят все, у кого стоит TikTok Riba: в комментариях, под видео, в профиле и в чатах.",
+    )
     val gotIt = t("Got it", "Понятно")
     val badgeWant = t("I want one too", "Хочу такой же")
     val badgeGet = t("Get the badge", "Получить бейдж")
@@ -524,15 +677,15 @@ class Strings private constructor(val locale: Locale) {
     val inventory = t("Inventory", "Инвентарь")
     val inventoryEmpty = t("Nothing here yet", "Пока пусто")
     val inventoryNote = t(
-        "Your badges. The TikTok Riba team gives them out; tap one to see what it is for.",
-        "Ваши бейджи. Их выдаёт команда TikTok Riba; нажмите на бейдж, чтобы узнать, за что он.",
+        "Your badges, avatar frames and name effects. The TikTok Riba team and promo codes give them out; tap one to see it.",
+        "Ваши бейджи, рамки аватарки и эффекты имени. Их дают команда TikTok Riba и промокоды; нажмите, чтобы посмотреть.",
     )
     val promoActivate = t("Activate a promo code", "Активировать промокод")
-    val promoActivateHint = t("A code gives a badge", "Промокод даёт бейдж")
+    val promoActivateHint = t("A code gives a badge, a frame or a name effect", "Промокод даёт бейдж, рамку или эффект имени")
     val promoTitle = t("Promo code", "Промокод")
     val promoIntro = t(
-        "Enter the code you got after paying, from a TikTok Riba post or from the team. It adds a badge to your inventory.",
-        "Введите код, полученный после оплаты или от кого-то и он добавит бейдж в ваш инвентарь.",
+        "Enter the code you got after paying, from a TikTok Riba post or from the team. It adds a badge, a frame or a name effect to your inventory.",
+        "Введите код, полученный после оплаты или от кого-то, и он добавит бейдж, рамку или эффект имени в ваш инвентарь.",
     )
     val promoNote = t("Each code works for an account once.", "(код можно активировать только один раз на аккаунт)")
     val promoShown = t("It is shown next to your name", "Он уже показан рядом с вашим именем")
@@ -542,6 +695,11 @@ class Strings private constructor(val locale: Locale) {
     val promoPlaceholder = "XXXX-XXXX-XXXX"
     val promoSend = t("Activate", "Активировать")
     fun promoDone(badge: String) = t("Badge \u201C$badge\u201D is yours", "Бейдж «$badge» получен")
+    fun promoFrameDone(frame: String) = t("Frame \u201C$frame\u201D is yours", "Рамка «$frame» получена")
+    val promoFrameTry = t("Try it on", "Примерить")
+    fun promoEffectDone(effect: String) = t("Effect \u201C$effect\u201D is yours", "Эффект «$effect» получен")
+    val promoEffectUse = t("Put it on my name", "Включить на имени")
+    val promoFrameInInventory = t("It is in your inventory, under Frames", "Она лежит в инвентаре, во вкладке «Рамки»")
     val promoNotFound = t("There is no such promo code", "Такого промокода нет")
     val promoUsed = t("This promo code has no activations left", "У этого промокода закончились активации")
     val promoOwned = t("You already have this badge. The code was not used up", "Этот бейдж у вас уже есть. Промокод не потрачен")

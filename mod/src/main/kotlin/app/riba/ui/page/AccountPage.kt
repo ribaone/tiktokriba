@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.Toast
 import app.riba.Riba
+import app.riba.core.Prefs
 import app.riba.core.Account
 import app.riba.core.Reflect
 import app.riba.feature.lang.LangEngine
@@ -70,15 +71,39 @@ class AccountPage : Page() {
         ))
 
         val owned = RibaAccount.ownedBadges()
-        if (owned.isNotEmpty()) {
+        val frames = RibaAccount.ownedFrames()
+        val effects = RibaAccount.ownedEffects()
+        if (account != null) {
             val shown = RibaAccount.shownBadge()
             root.addView(kit.group(
                 null,
-                kit.row(s.myBadge, s.myBadgeHint, Glyph.check(p.text), value = owned.firstOrNull { it.id == shown }?.name ?: s.badgeNone) {
-                    screen.push(BadgePage())
-                },
+                *listOfNotNull(
+                    if (owned.isNotEmpty()) kit.row(s.myBadge, s.myBadgeHint, Glyph.check(p.text), value = owned.firstOrNull { it.id == shown }?.name ?: s.badgeNone) {
+                        screen.push(BadgePage())
+                    } else null,
+                    // Always there: with no frame of your own, it shows the ones you can get.
+                    kit.row(s.myFrame, s.myFrameHint, Glyph.person(p.text), value = RibaAccount.shownFrame()?.name ?: s.frameNone) {
+                        screen.push(BadgePage(BadgePage.FRAMES))
+                    },
+                    kit.row(s.nameStyle, s.nameStyleHint, Glyph.palette(p.text), value = if (RibaAccount.nameStyle() != null) s.nameStyleOn else s.nameStyleOff) {
+                        screen.push(NameStylePage())
+                    },
+                ).toTypedArray(),
             ))
         }
+
+        // Others' looks: shown or not, moving or still. Works signed in or not.
+        root.addView(kit.group(
+            s.looks,
+            kit.toggle(s.othersStyles, s.othersStylesHint, Glyph.eye(p.text), Prefs.othersStyles) {
+                Prefs.othersStyles = it
+                ProfileBadge.restyle()
+            },
+            kit.toggle(s.styleMotion, s.styleMotionHint, Glyph.bolt(p.text), Prefs.styleMotion) {
+                Prefs.styleMotion = it
+                ProfileBadge.restyle()
+            },
+        ))
 
         root.addView(kit.group(
             null,
@@ -88,7 +113,7 @@ class AccountPage : Page() {
             kit.row(s.promoActivate, s.promoActivateHint, Glyph.ticket(p.text)) { screen.push(PromoPage()) },
         ))
 
-        val items = owned.map { badge ->
+        val items = (owned.map { badge ->
             kit.row(badge.name, badge.description.ifBlank { null }, ProfileBadge.fallback(badge, kit.dp(24))) {
                 ProfileBadge.openBadge(screen.activity, badge)
             }.also { row ->
@@ -97,7 +122,17 @@ class AccountPage : Page() {
                     if (bitmap != null) icon?.setImageDrawable(BitmapDrawable(screen.activity.resources, bitmap))
                 }
             }
-        }.ifEmpty { listOf(kit.row(s.inventoryEmpty, end = null)) }
+        } + frames.map { frame ->
+            kit.row(frame.name, s.tabFrames, null) { screen.push(BadgePage(BadgePage.FRAMES, trying = frame.id)) }.also { row ->
+                val size = (kit.dp(20) * app.riba.feature.server.AvatarFrames.SCALE).toInt()
+                row.addView(app.riba.ui.FramePreview(screen.activity, kit.dp(20), p.divider, own = false).apply { show(frame) }, 0,
+                    android.widget.LinearLayout.LayoutParams(size, size).apply { marginEnd = kit.dp(12) - (size - kit.dp(24)) })
+            }
+        } + effects.map { effect ->
+            kit.row(effect.name, "${s.tabEffects}: ${s.motionName(effect.effect ?: "none")}", Glyph.bolt(p.text)) {
+                screen.push(BadgePage(BadgePage.EFFECTS))
+            }
+        }).ifEmpty { listOf(kit.row(s.inventoryEmpty, end = null)) }
         root.addView(kit.group(s.inventory, *items.toTypedArray(), note = s.inventoryNote))
         return root
     }
