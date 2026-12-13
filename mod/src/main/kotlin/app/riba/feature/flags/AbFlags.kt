@@ -41,13 +41,13 @@ object AbFlags : Feature {
     private const val SETTINGS_MANAGER = "com.bytedance.ies.abmock.SettingsManager"
     private const val CRASHES_TO_GIVE_UP = 3
 
-    /** One flag from TikTok's list: its type (BOOLEAN, INT, LONG, STRING, OBJECT, ...) and default. */
+    /** One flag from TikTok's list: its type (BOOLEAN, INT, LONG, DOUBLE, FLOAT, STRING, STRING_ARRAY, OBJECT) and default. */
     class Flag(val key: String, val type: String, val isAb: Boolean, val default: Any?) {
         val yesNo: Boolean get() = type == "BOOLEAN"
     }
 
     /** What TikTok itself answered, per flag read since the start (only while hooked). */
-    private val seen = ConcurrentHashMap<String, Boolean>()
+    private val seen = ConcurrentHashMap<String, Any>()
     private var overrides: Map<String, Any> = emptyMap()
     private val bypass = ThreadLocal<Boolean>()
     private val applied = ConcurrentHashMap.newKeySet<String>()
@@ -76,7 +76,7 @@ object AbFlags : Feature {
                 if (bypass.get() == true) return@after
                 val key = call.args[0] as? String ?: return@after
                 val own = call.result
-                if (own is Boolean) seen[key] = own
+                if (own != null) seen[key] = own
                 val want = overrides[key] ?: return@after
                 val fit = fitted(own, want) ?: (want as? String)?.let { json(key, own, it, call.args.firstNotNullOfOrNull { a -> a as? Class<*> }) }
                 fit?.let {
@@ -111,14 +111,30 @@ object AbFlags : Feature {
      * A set value in the type TikTok asked for: the same flag is read as a number
      * in one place and as yes/no in another. Null leaves TikTok's answer (objects).
      */
-    private fun fitted(own: Any?, want: Any): Any? = if (want is Change) want.of(own) else when (own) {
-        is Boolean -> want as? Boolean ?: (want as? Number)?.let { it.toLong() != 0L }
-        is Int -> (want as? Number)?.toInt() ?: (want as? Boolean)?.let { if (it) 1 else 0 }
-        is Long -> (want as? Number)?.toLong() ?: (want as? Boolean)?.let { if (it) 1L else 0L }
-        is Float -> (want as? Number)?.toFloat()
-        is Double -> (want as? Number)?.toDouble()
-        is String -> want as? String
-        else -> null
+    private fun fitted(own: Any?, want: Any): Any? {
+        if (want is Change) return want.of(own)
+        // Typed by hand, numbers come as text.
+        val number = want as? Number ?: (want as? String)?.trim()?.let { it.toLongOrNull() ?: it.toDoubleOrNull() }
+        return when (own) {
+            is Boolean -> want as? Boolean ?: number?.let { it.toLong() != 0L } ?: (want as? String)?.trim()?.toBooleanStrictOrNull()
+            is Int -> number?.toInt() ?: (want as? Boolean)?.let { if (it) 1 else 0 }
+            is Long -> number?.toLong() ?: (want as? Boolean)?.let { if (it) 1L else 0L }
+            is Float -> number?.toFloat()
+            is Double -> number?.toDouble()
+            is String -> want as? String ?: want.toString()
+            is Array<*> -> (want as? String)?.let(::stringArray)
+            else -> null
+        }
+    }
+
+    /** A list of strings typed as a JSON array, or one per comma. */
+    internal fun stringArray(text: String): Array<String> {
+        val t = text.trim()
+        if (t.startsWith("[")) runCatching {
+            val a = org.json.JSONArray(t)
+            return Array(a.length()) { a.optString(it) }
+        }
+        return t.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray()
     }
 
     /** A flag set to something made from TikTok's own answer. */
@@ -169,6 +185,9 @@ object AbFlags : Feature {
         return out
     }
 
+    /** Every flag TikTok declares, sorted by name. */
+    fun everything(env: Env): List<Flag> = registry(env).values.sortedBy { it.key }
+
     /** Every yes/no A/B experiment, sorted by name. */
     fun catalogue(env: Env): List<Flag> {
         catalogue?.let { return it }
@@ -186,7 +205,7 @@ object AbFlags : Feature {
      * mod's answer kept out.
      */
     fun own(env: Env, flag: Flag): Boolean {
-        seen[flag.key]?.let { return it }
+        (seen[flag.key] as? Boolean)?.let { return it }
         val fallback = flag.default as? Boolean ?: false
         val read = settingsRead ?: env.findClass(SETTINGS_MANAGER)?.declaredMethods?.firstOrNull { m ->
             Modifier.isStatic(m.modifiers) && m.returnType == java.lang.Boolean.TYPE &&
@@ -201,6 +220,58 @@ object AbFlags : Feature {
             bypass.set(false)
         }
     }
+
+    private val reads = ConcurrentHashMap<Class<*>, Method>()
+
+    /**
+     * What TikTok answers for any flag on its own, as text: numbers and text as
+     * they are, a list as a JSON array, an object as JSON (by TikTok's Gson).
+     * As it answered this run, else asked through SettingsManager's read for
+     * the type, else the default from its list. Null when nothing is known.
+     */
+    fun ownText(env: Env, flag: Flag): String? {
+        val value = seen[flag.key] ?: ask(env, flag) ?: flag.default
+        return when (value) {
+            null -> null
+            is Array<*> -> org.json.JSONArray(value.map { it?.toString() }).toString()
+            is Boolean, is Number, is String -> value.toString()
+            is Collection<*> -> org.json.JSONArray(value.map { it?.toString() }).toString()
+            else -> toJson(value) ?: value.toString()
+        }
+    }
+
+    private fun ask(env: Env, flag: Flag): Any? {
+        val (type, fallback) = when (flag.type) {
+            "BOOLEAN" -> java.lang.Boolean.TYPE to (flag.default as? Boolean ?: false)
+            "INT" -> Integer.TYPE to ((flag.default as? Number)?.toInt() ?: 0)
+            "LONG" -> java.lang.Long.TYPE to ((flag.default as? Number)?.toLong() ?: 0L)
+            "DOUBLE" -> java.lang.Double.TYPE to ((flag.default as? Number)?.toDouble() ?: 0.0)
+            "FLOAT" -> java.lang.Float.TYPE to ((flag.default as? Number)?.toFloat() ?: 0f)
+            "STRING" -> String::class.java to (flag.default as? String ?: "")
+            else -> return null
+        }
+        val read = reads[type] ?: env.findClass(SETTINGS_MANAGER)?.declaredMethods?.firstOrNull { m ->
+            Modifier.isStatic(m.modifiers) && m.parameterTypes.contentEquals(arrayOf(String::class.java, type)) &&
+                (m.returnType == type || (type == String::class.java && m.returnType == String::class.java))
+        }?.also { reads[type] = it } ?: return null
+        bypass.set(true)
+        return try {
+            read.invoke(null, flag.key, fallback)
+        } catch (t: Throwable) {
+            null
+        } finally {
+            bypass.set(false)
+        }
+    }
+
+    /** An object as JSON, by TikTok's Gson. */
+    private fun toJson(value: Any): String? = runCatching {
+        val loader = value.javaClass.classLoader
+        val gsonType = Class.forName("com.google.gson.Gson", true, loader)
+        val gson = gsonType.getDeclaredConstructor().newInstance()
+        val utils = Class.forName("com.bytedance.mt.protector.impl.GsonProtectorUtils", true, loader)
+        utils.getMethod("toJson", gsonType, Any::class.java).invoke(null, gson, value) as? String
+    }.getOrNull()
 
     /**
      * Counts crashes in a row since the flags last changed; at three it stops

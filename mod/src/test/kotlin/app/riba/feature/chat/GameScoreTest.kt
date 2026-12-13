@@ -18,14 +18,14 @@ class GameScoreTest {
 
     @Test
     fun `replaces the score and keeps the rest`() {
-        val changed = GameScore.withScore(Real(3), 777) as Params
-        assertEquals(777, changed.getScore())
+        val changed = GameScore.withScore(Real(3), 777L) as Params
+        assertEquals(777L, changed.getScore())
         assertEquals("chat", changed.getConversationId())
     }
 
     @Test
     fun `leaves a game without points alone`() {
-        assertNull(GameScore.withScore(Real(0), 777))
-        assertNull(GameScore.withScore(Real(null), 777))
+        assertNull(GameScore.withScore(Real(0), 777L))
+        assertNull(GameScore.withScore(Real(null), 777L))
     }
 }

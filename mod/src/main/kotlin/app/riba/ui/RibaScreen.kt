@@ -26,6 +26,11 @@ abstract class Page {
 
     /** Where the page was scrolled to, kept while a page above it is open. */
     internal var scrollY = 0
+    /** The same for a list of its own: first visible row and how far it is pushed up. */
+    internal var listRow = -1
+    internal var listTop = 0
+    /** The first visible row's id, when the list's rows have stable ids (new rows may come above it meanwhile). */
+    internal var listId: Long? = null
 }
 
 /**
@@ -42,7 +47,7 @@ class RibaScreen private constructor(
 
     // Its colours are measured from TikTok's settings, where the main page opens; elsewhere they follow the theme.
     val palette = when {
-        standalone -> Palette.basic(activity)
+        standalone -> Palette.material(activity) ?: Palette.basic(activity)
         first is MainPage -> Palette.of(activity)
         else -> Palette.settingsLike(activity)
     }
@@ -76,7 +81,7 @@ class RibaScreen private constructor(
     }
 
     fun push(page: Page) {
-        stack.lastOrNull()?.scrollY = currentScroll()
+        stack.lastOrNull()?.let(::keepScroll)
         stack.addLast(page)
         show(page, forward = true)
     }
@@ -92,12 +97,45 @@ class RibaScreen private constructor(
     /** Rebuilds the page on top, e.g. after a setting changed. */
     fun refresh() {
         stack.lastOrNull()?.let {
-            it.scrollY = currentScroll()
+            keepScroll(it)
             show(it, forward = null)
         }
     }
 
-    private fun currentScroll(): Int = (body.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+    /** The first view of [type] in the page, its own list or the scroll around it. */
+    private fun <T : View> find(view: View?, type: Class<T>): T? {
+        if (view == null) return null
+        if (type.isInstance(view)) return type.cast(view)
+        if (view is ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i), type)?.let { return it }
+        return null
+    }
+
+    private fun keepScroll(page: Page) {
+        val content = body.getChildAt(0)
+        page.scrollY = find(content, ScrollView::class.java)?.scrollY ?: 0
+        val list = find(content, android.widget.AbsListView::class.java)
+        if (list != null && list.childCount > 0) {
+            page.listRow = list.firstVisiblePosition
+            page.listTop = list.getChildAt(0).top - list.paddingTop
+            page.listId = list.adapter?.takeIf { it.hasStableIds() }?.getItemId(list.firstVisiblePosition)
+        } else {
+            page.listRow = -1
+        }
+    }
+
+    private fun restoreScroll(page: Page, content: View) {
+        find(content, ScrollView::class.java)?.let { sv -> val y = page.scrollY; sv.post { sv.scrollTo(0, y) } }
+        val row = page.listRow
+        if (row >= 0) find(content, android.widget.ListView::class.java)?.let { lv ->
+            val top = page.listTop
+            val id = page.listId
+            lv.post {
+                val adapter = lv.adapter ?: return@post
+                val at = if (id != null) (0 until adapter.count).firstOrNull { adapter.getItemId(it) == id } ?: row else row
+                if (at < adapter.count) lv.setSelectionFromTop(at, top)
+            }
+        }
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
@@ -123,10 +161,7 @@ class RibaScreen private constructor(
         }
         body.removeAllViews()
         body.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (forward != true && content is ScrollView) {
-            val y = page.scrollY
-            content.post { content.scrollTo(0, y) }
-        }
+        if (forward != true) restoreScroll(page, content)
         if (forward != null) {
             content.translationX = (if (forward) 1 else -1) * kit.dp(48).toFloat()
             content.alpha = 0f

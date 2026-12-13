@@ -145,6 +145,80 @@ object Prefs {
         get() = bool("no_double_tap", false)
         set(value) = put("no_double_tap", value)
 
+    /** Two taps at the left or right edge of a video seek back or forward. */
+    var edgeSeek: Boolean
+        get() = bool("edge_seek", false)
+        set(value) = put("edge_seek", value)
+
+    /** How far one double tap at an edge seeks. */
+    var edgeSeekSeconds: Int
+        get() = if (::prefs.isInitialized) prefs.getInt("edge_seek_seconds", 10) else 10
+        set(value) {
+            prefs.edit().putInt("edge_seek_seconds", value).apply()
+        }
+
+    /** The loading dots: "tiktok", "shapes", "dots" or "image" (LoaderArt.Style). */
+    var loaderStyle: String
+        get() = str("loader_style", "tiktok")
+        set(value) = putStr("loader_style", value)
+
+    /** How a picture loader moves (LoaderArt.Motion). */
+    var loaderMotion: String
+        get() = str("loader_motion", "spin")
+        set(value) = putStr("loader_motion", value)
+
+    /** Loader size, percent of TikTok's. */
+    var loaderSize: Int
+        get() = int("loader_size", 100)
+        set(value) = putInt("loader_size", value)
+
+    /** Loader speed, percent. */
+    var loaderSpeed: Int
+        get() = int("loader_speed", 100)
+        set(value) = putInt("loader_speed", value)
+
+    /** The start screen: "tiktok", "riba" or "image" (Splash.Kind). */
+    var splash: String
+        get() = str("splash", "tiktok")
+        set(value) = putStr("splash", value)
+
+    var splashBack: String
+        get() = str("splash_back", "theme")
+        set(value) = putStr("splash_back", value)
+
+    var splashMotion: String
+        get() = str("splash_motion", "pulse")
+        set(value) = putStr("splash_motion", value)
+
+    /** The start screen's picture, percent of the screen's width. */
+    var splashSize: Int
+        get() = int("splash_size", 40)
+        set(value) = putInt("splash_size", value)
+
+    var splashMillis: Int
+        get() = int("splash_ms", 900)
+        set(value) = putInt("splash_ms", value)
+
+    /** The shape avatars are drawn in (AvatarShapes.Shape key); "circle" is TikTok's. */
+    var avatarShape: String
+        get() = str("avatar_shape", "circle")
+        set(value) = putStr("avatar_shape", value)
+
+    /** Columns of a profile's video grid; 3 is TikTok's. */
+    var profileColumns: Int
+        get() = int("profile_columns", 3)
+        set(value) = putInt("profile_columns", value)
+
+    /** Profile counts in full (1 234 567), not shortened (1.2M). */
+    var exactCounts: Boolean
+        get() = bool("exact_counts", false)
+        set(value) = put("exact_counts", value)
+
+    /** Other people's follower, following and like counts are hidden. */
+    var hideCounts: Boolean
+        get() = bool("hide_counts", false)
+        set(value) = put("hide_counts", value)
+
     /** Adverts read out inside videos are skipped. */
     var sponsorBlock: Boolean
         get() = bool("sponsor_block", true)
@@ -302,11 +376,16 @@ object Prefs {
         get() = bool("keep_deleted", false)
         set(value) = put("keep_deleted", value)
 
-    /** The score chat games send instead of the real one; 0 sends the real one. */
-    var gameScore: Int
-        get() = if (::prefs.isInitialized) prefs.getInt("game_score", 0) else 0
+    /**
+     * The score chat games send instead of the real one; 0 sends the real one.
+     * Any whole number: the server keeps it in fewer bits, so a big one comes out negative.
+     */
+    var gameScore: Long
+        get() = if (::prefs.isInitialized) {
+            prefs.getString("game_score_any", null)?.toLongOrNull() ?: runCatching { prefs.getInt("game_score", 0).toLong() }.getOrDefault(0L)
+        } else 0L
         set(value) {
-            prefs.edit().putInt("game_score", value).apply()
+            prefs.edit().putString("game_score_any", value.toString()).remove("game_score").apply()
         }
 
     /** How visible a kept unsent message is, 0..1. */
@@ -580,6 +659,10 @@ object Prefs {
         prefs.edit().putString("streak_attempts_day", day).putStringSet("streak_attempts", HashSet(others + "$convId=$n")).commit()
     }
 
+    /** The UTC day the mod last got [uid]'s daily fish, so it asks once a day. */
+    fun fishDaily(uid: String): String = str("fish_daily_$uid", "")
+    fun setFishDaily(uid: String, day: String) = putStr("fish_daily_$uid", day)
+
     /** The Riba API token for TikTok account [uid], or null. Kept per account: TikTok can switch accounts. */
     fun ribaToken(uid: String): String? = if (::prefs.isInitialized) prefs.getString("riba_token_$uid", null) else null
 
@@ -703,6 +786,20 @@ object Prefs {
 
     private fun putLines(key: String, value: List<String>) {
         prefs.edit().putString(key, value.joinToString("\n")).apply()
+    }
+
+    private fun str(key: String, default: String) =
+        if (::prefs.isInitialized) prefs.getString(key, default) ?: default else default
+
+    private fun int(key: String, default: Int) =
+        if (::prefs.isInitialized) prefs.getInt(key, default) else default
+
+    private fun putStr(key: String, value: String) {
+        prefs.edit().putString(key, value).commit()
+    }
+
+    private fun putInt(key: String, value: Int) {
+        prefs.edit().putInt(key, value).commit()
     }
 
     private fun put(key: String, value: Boolean) {

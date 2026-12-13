@@ -62,10 +62,15 @@ class Strings private constructor(val locale: Locale) {
     )
     val close = t("Close", "Закрыть")
     val share = t("Share", "Поделиться")
+    val crashSend = t("Report to the developers", "Отправить разработчикам")
+    val crashSending = t("Sending…", "Отправляю…")
+    val crashSent = t("Sent, thank you", "Отправлено, спасибо")
+    val crashTooOften = t("Too many reports, try later", "Слишком часто, попробуй позже")
+    val crashSendFailed = t("Not sent, try again", "Не отправилось, ещё раз")
     val crashTitle = t("TikTok closed with an error", "TikTok закрылся с ошибкой")
     val crashText = t(
-        "The last time, TikTok stopped unexpectedly. If it keeps happening, send this report to the TikTok Riba developers.",
-        "В прошлый раз TikTok неожиданно остановился, если это повторяется, отправьте этот отчёт в баг репорты или в директ канала.",
+        "The last time, TikTok stopped unexpectedly. If it keeps happening, send the report to the developers with the button below.",
+        "В прошлый раз TikTok неожиданно остановился. Если это повторяется, отправьте отчёт разработчикам — одной кнопкой ниже.",
     )
 
     val sectionFeed = t("Feed", "Лента")
@@ -240,13 +245,12 @@ class Strings private constructor(val locale: Locale) {
         "Tried experiments: the new profile, 3x speed, reposts with replies and more. Your ticks win over it",
         "Проверенные эксперименты: новый профиль, скорость 3×, репосты с ответами и другое. Ваши галочки важнее",
     )
-    fun flagSet(value: String) = t("Preset: $value", "Пресет: $value")
     val flagsReset = t("Clear my ticks", "Сбросить мои галочки")
     val flagsNote = t(
-        "A tick means the experiment is on. Changes work after TikTok restarts. Some experiments are unfinished, " +
-            "and TikTok may crash with them: after three crashes in a row the changes stop being applied.",
-        "Галочка значит, что эксперимент включён. Изменения работают после перезапуска TikTok. Часть экспериментов " +
-            "не доделана, и с ними TikTok может падать: после трёх падений подряд изменения перестанут применяться.",
+        "A tick means the experiment is on; tap a value to change it, hold any row to type one. Changes work after a restart. " +
+            "After three crashes in a row the changes stop being applied.",
+        "Галочка — эксперимент включён; нажмите на значение, чтобы изменить, удержите любую строку, чтобы ввести своё. " +
+            "Работает после перезапуска. После трёх падений подряд изменения перестанут применяться.",
     )
     val flagsLoading = t("Reading TikTok's list", "Читаю список TikTok")
     val flagsNone = t("TikTok's list of experiments was not found", "Список экспериментов TikTok не найден")
@@ -259,6 +263,35 @@ class Strings private constructor(val locale: Locale) {
                 preset -> t(" · preset", " · пресет")
                 else -> ""
             }
+    val testTools = t("Test tools", "Тест-инструменты")
+    val testToolsHint = t("Request monitor, realtime, API list. From the next start", "Монитор запросов, реалтайм, список API. Со следующего запуска")
+    val testToolsOpen = t("Open test tools", "Открыть тест-инструменты")
+    val testToolsOpenHint = t("Monitor, requests, realtime, router", "Монитор, запросы, реалтайм, роутер")
+    val testToolsRestart = t("Restart to start them", "Перезапустить, чтобы включить")
+    val flagsAb = t("A/B on/off", "A/B вкл/выкл")
+    val flagsAll = t("All flags", "Все флаги")
+    val flagBack = t("Back to TikTok's", "Вернуть как у TikTok")
+    fun flagValue(type: String, own: String?, changed: Boolean, preset: Boolean) =
+        type + (own?.let { t(" · TikTok: $it", " · у TikTok: $it") } ?: "") +
+            when {
+                changed -> t(" · changed", " · изменено")
+                preset -> t(" · preset", " · пресет")
+                else -> ""
+            }
+    fun flagEditNote(type: String, own: String?) =
+        t("Type $type. TikTok's: ${own ?: "unknown"}", "Тип $type. У TikTok: ${own ?: "неизвестно"}") +
+            when (type) {
+                "OBJECT" -> t(". JSON: the fields given replace TikTok's", ". JSON: указанные поля заменят поля TikTok")
+                "STRING_ARRAY" -> t(". A JSON array or comma-separated", ". JSON-массив или через запятую")
+                else -> ""
+            }
+    fun flagBad(type: String) = when (type) {
+        "BOOLEAN" -> t("true or false", "true или false")
+        "INT", "LONG" -> t("A whole number", "Целое число")
+        "DOUBLE", "FLOAT" -> t("A number, like 1.5", "Число, например 1.5")
+        "OBJECT" -> t("A JSON object: {\"field\": value}", "JSON-объект: {\"поле\": значение}")
+        else -> t("Not a valid value", "Неверное значение")
+    }
     val flagsTurnedOff = t(
         "A/B experiments are not changed now: TikTok closed with an error three times in a row",
         "A/B-эксперименты больше не меняются: TikTok трижды подряд закрылся с ошибкой",
@@ -320,11 +353,11 @@ class Strings private constructor(val locale: Locale) {
     val gameScoreField = t("For example, 9999", "Например, 9999")
     val gameScoreNote = t(
         "Goes to the chat instead of your real score when you leave a game. Score at least one point: a game left with zero is sent as it is. " +
-            "Doesn't work for camera games: their score is part of the video.",
+            "Doesn't work for camera games: their score is part of the video. No limit: a huge number comes out negative.",
         "Уйдёт в чат вместо настоящего счёта, когда вы выйдете из игры. Наберите хотя бы одно очко: ноль отправится как есть. " +
-            "В играх с камерой не работает: там счёт прямо на видео.",
+            "В играх с камерой не работает: там счёт прямо на видео. Без лимита: огромное число уйдёт в минус.",
     )
-    val gameScoreBad = t("A whole number from 1 to 9999999", "Целое число от 1 до 9999999")
+    val gameScoreBad = t("A whole number other than 0", "Целое число, не 0")
     val gameScoreOff = t("Send the real score", "Отправлять настоящий")
     val device = t("Device ID", "ID устройства")
     val deviceHint = t("What TikTok recognises this phone by", "тикток связывает аккаунт(ы) с этим телефоном по ID")
@@ -416,6 +449,83 @@ class Strings private constructor(val locale: Locale) {
     val filterAdded = t("Hidden from new feed pages", "Скрыто в новых страницах ленты")
     val noDoubleTap = t("No double tap", "Без двойного тапа")
     val noDoubleTapHint = t("A tap pauses at once, two taps don't like", "Пауза сразу по нажатию, два нажатия не ставят лайк")
+    val edgeSeek = t("Seek by the edges", "Перемотка по краям")
+    val edgeSeekHint = t("Two taps at the left or right edge", "Два нажатия у левого или правого края")
+    val edgeSeekOn = t("Seek with two taps", "Перематывать двумя нажатиями")
+    val edgeSeekStep = t("One double tap seeks", "Одно двойное нажатие")
+    fun seconds(n: Int) = t("$n s", "$n с")
+    fun secondsOf(ms: Int) = "%.1f".format(ms / 1000f).let { t("$it s", "$it с") }
+    val edgeSeekNote = t(
+        "At the edges a single tap waits a moment for a second one, also with \"No double tap\".",
+        "У краёв одно нажатие ждёт второго и с «Без двойного тапа».",
+    )
+    // Profile look
+    val profileLook = t("Profiles", "Профили")
+    val profileLookHint = t("Exact numbers, grid columns, hidden counts", "Точные числа, колонки, скрытые счётчики")
+    val profileColumns = t("Video grid columns", "Колонок в сетке видео")
+    val exactCounts = t("Exact numbers", "Точные числа")
+    val exactCountsHint = t("1 234 567 instead of 1.2M", "1 234 567 вместо 1.2M")
+    val hideCounts = t("Hide others' counts", "Скрыть чужие счётчики")
+    val hideCountsHint = t("Followers, following and likes show a dash", "Подписчики, подписки и лайки — прочерк")
+    val profileNote = t("Columns change after a restart.", "Колонки меняются после перезапуска.")
+
+    // Loaders
+    val loaders = t("Loading animation", "Анимация загрузки")
+    val loadersHint = t("Instead of TikTok's two dots", "Вместо двух точек TikTok")
+    val loaderTikTok = t("TikTok", "TikTok")
+    val loaderShapes = t("Shapes", "Фигуры")
+    val loaderDots = t("Dots", "Точки")
+    val loaderImage = t("Picture", "Картинка")
+    val loaderMotion = t("Motion", "Движение")
+    val loaderSize = t("Size", "Размер")
+    val loaderSpeed = t("Speed", "Скорость")
+    val loaderPick = t("Choose a picture", "Выбрать картинку")
+    val loaderPickBad = t("Not a picture", "Это не картинка")
+    val loaderPull = t("Pulled down", "Потянуть вниз")
+    val loaderNote = t("Shapes and dots take the theme's colours.", "Фигуры и точки берут цвета темы.")
+    val motionSpin = t("Spin", "Вращение")
+    val motionBounce = t("Bounce", "Прыжки")
+    val motionSwing = t("Swing", "Качание")
+    val motionFlip = t("Flip", "Переворот")
+    val motionBlink = t("Blink", "Мерцание")
+    val motionStill = t("Still", "Без движения")
+    val slow = t("Slow", "Медл.")
+    val normal = t("Normal", "Обычно")
+    val fast = t("Fast", "Быстро")
+
+    // Start screen
+    val splash = t("Start screen", "Заставка")
+    val splashHint = t("Shown while TikTok starts", "Пока TikTok запускается")
+    val splashTikTok = t("TikTok", "TikTok")
+    val splashRiba = t("Riba", "Riba")
+    val splashImage = t("Picture", "Картинка")
+    val splashBack = t("Background", "Фон")
+    val splashTheme = t("Theme", "Тема")
+    val splashBlack = t("Black", "Чёрный")
+    val splashWhite = t("White", "Белый")
+    val splashAccent = t("Accent", "Акцент")
+    val splashTime = t("How long", "Длительность")
+    val splashPreview = t("Show now", "Показать сейчас")
+    val splashNote = t("From the next start of TikTok.", "Со следующего запуска TikTok.")
+
+    // App icon
+    val appIcon = t("App icon", "Иконка приложения")
+    val appIconHint = t("On the home screen", "На рабочем столе")
+    val appIconNone = t("This build has no icons to choose. Patch TikTok again.", "В этой сборке нет иконок. Пропатчите TikTok заново.")
+    val appIconNote = t(
+        "The launcher may take a moment, and an icon on the home screen may need to be put back.",
+        "Лаунчер обновится не сразу, ярлык на рабочем столе может пропасть — добавьте заново.",
+    )
+    fun iconName(name: String) = when (name) {
+        "riba" -> "Riba"
+        "light" -> t("Light", "Светлая")
+        "mono" -> t("Mono", "Моно")
+        "pink" -> t("Pink", "Розовая")
+        "cyan" -> t("Cyan", "Бирюзовая")
+        "tiktok" -> "TikTok"
+        else -> name
+    }
+
     val uploadQuality = t("Upload in better quality", "Загрузка в лучшем качестве")
     val uploadQualityHint = t("Your videos are compressed less; uploads get bigger. After a restart", "Ваши видео сжимаются меньше, файлы больше. После перезапуска")
     val sponsorBlock = t("SponsorBlock", "Спонсорблок")
@@ -516,6 +626,8 @@ class Strings private constructor(val locale: Locale) {
     val copyName = t("Copy name", "Скопировать имя")
     val copyBio = t("Copy bio", "Скопировать био")
     val copyUid = t("Copy UID", "Скопировать UID")
+    val copyHandle = t("Copy @username", "Скопировать @ник")
+    val copyTitle = t("Copy", "Копировать")
     val myBadge = t("My badge", "Мой бейдж")
     val myBadgeHint = t("Which badge others see next to your name", "Какой бейдж видят другие рядом с вашим именем")
     val badgesOwned = t("Your badges", "Ваши бейджи")
@@ -635,6 +747,8 @@ class Strings private constructor(val locale: Locale) {
         "Деньги пойдут на разработку мода. Бейдж выдаётся промокодом, его вводят в «Riba аккаунт».",
     )
     val supportDev = t("Support the development", "Поддержать разработку")
+    val searchSettings = t("Search settings", "Поиск по настройкам")
+    val searchNothing = t("Nothing found", "Ничего не найдено")
     val supportDevHint = t("Ways to pay, and a badge for it", "Отправить свои кровные и получить бейдж")
     val supportText = t(
         "TikTok Riba is free and its code is open. If you want to help it grow, the ways are below. Those who support get the supporter badge.",
@@ -662,10 +776,33 @@ class Strings private constructor(val locale: Locale) {
         "Свой Android ID лучше включать сейчас, пока TikTok ещё не видел этот телефон.",
     )
     val setupStart = t("Start TikTok", "Запустить TikTok")
+    val setupBegin = t("Set up", "Настроить")
+    val setupSkip = t("Skip and start TikTok", "Пропустить и запустить TikTok")
+    val setupNext = t("Next", "Далее")
+    val setupBack = t("Back", "Назад")
+    fun setupStep(n: Int, of: Int) = t("Step $n of $of", "Шаг $n из $of")
+    val setupPointAds = t("No ads and sponsored videos", "Без рекламы и спонсорских видео")
+    val setupPointLook = t("Material 3, your colours, icon and loaders", "Material 3, свои цвета, иконка и лоадеры")
+    val setupPointLangs = t("Languages, badges and fish in Riba", "Языки, бейджи и рибки в Riba")
+    val setupLookTitle = t("Look", "Внешний вид")
+    val setupLookHint = t("How TikTok will look. Colours, the font and the icon are in the menu.", "Как будет выглядеть TikTok. Цвета, шрифт и иконка — потом в меню.")
+    val setupFeedTitle = t("Feed", "Лента")
+    val setupFeedHint = t("What you watch and how.", "Что смотреть и как.")
+    val setupPrivacyTitle = t("Privacy", "Приватность")
+    val setupPrivacyHint = t("Best decided now, before TikTok first starts.", "Лучше решить сейчас, до первого запуска TikTok.")
+    val setupAccountTitle = t("Riba account", "Riba аккаунт")
+    val setupAccountHint = t("Badges, frames, languages and fish. Optional.", "Бейджи, рамки, языки и рибки. По желанию.")
     val setupLater = t("All of this can be changed later.", "Всё это можно поменять потом.")
     val setupAgain = t("First-start screen", "Экран первого запуска")
     val setupAgainHint = t("Shown again on the next start", "Покажется при следующем запуске")
     val accountStatus = t("Status", "Статус")
+    val myStyle = t("My style", "Мой стиль")
+    val othersLooks = t("Other people's styles", "Чужие стили")
+    val fishOpenHistory = t("History", "История")
+    val fishOf = t("fish", "рибок")
+    val accountSignedOut = t("Not signed in to Riba", "Не вошёл в Riba")
+    val accountSignedOutHint = t("Turn on signing in under Privacy; it takes a minute", "Включи вход в Riba в настройках, это займёт минуту")
+    val accountCopyUid = t("Tap to copy the UID", "Нажми, чтобы скопировать UID")
     val accountTikTok = t("TikTok account", "Аккаунт TikTok")
     val accountServer = t("Riba server", "Сервер Riba")
     val accountConnected = t("connected", "подключён")
@@ -677,9 +814,66 @@ class Strings private constructor(val locale: Locale) {
     val inventory = t("Inventory", "Инвентарь")
     val inventoryEmpty = t("Nothing here yet", "Пока пусто")
     val inventoryNote = t(
-        "Your badges, avatar frames and name effects. The TikTok Riba team and promo codes give them out; tap one to see it.",
-        "Ваши бейджи, рамки аватарки и эффекты имени. Их дают команда TikTok Riba и промокоды; нажмите, чтобы посмотреть.",
+        "Your badges, avatar frames and name effects. They come from the market, promo codes and the TikTok Riba team; tap one to see it.",
+        "Ваши бейджи, рамки аватарки и эффекты имени. Их можно купить в маркете за рибки, получить по промокоду или от команды TikTok Riba.",
     )
+    val avatarShape = t("Avatar shape", "Форма аватарок")
+    val avatarShapeHint = t("A circle, a Material 3 shape or the hammer", "Круг, фигура Material 3 или молоток")
+    val avatarShapeNote = t("Applies to avatars everywhere in TikTok. Scroll or reopen a screen to see it.", "Меняет аватарки по всему TikTok. Пролистай или открой экран заново, чтобы увидеть.")
+    fun avatarShapeName(key: String) = when (key) {
+        "circle" -> t("Circle", "Круг")
+        "squircle" -> t("Square", "Квадрат")
+        "cookie4" -> t("Cookie 4", "Печенье 4")
+        "cookie6" -> t("Cookie 6", "Печенье 6")
+        "cookie9" -> t("Cookie 9", "Печенье 9")
+        "clover" -> t("Clover", "Клевер")
+        "flower" -> t("Flower", "Цветок")
+        "sunny" -> t("Sunny", "Солнце")
+        "burst" -> t("Burst", "Вспышка")
+        "pentagon" -> t("Pentagon", "Пятиугольник")
+        "triangle" -> t("Triangle", "Треугольник")
+        "gem" -> t("Gem", "Ромб")
+        "arch" -> t("Arch", "Арка")
+        "oval" -> t("Oval", "Овал")
+        "hammer" -> t("Hammer", "Молоток")
+        else -> key
+    }
+    val fish = t("Fish", "Рибки")
+    val fishHint = t("Earned in the mod, spent in the market", "Даются за активность, тратятся в маркете")
+    val fishBalance = t("Balance", "Баланс")
+    fun fishToday(n: Int, max: Int) = t("Today: $n of $max", "Сегодня: $n из $max")
+    val fishFrozen = t("Balance frozen", "Баланс заморожен")
+    val fishFrozenNote = t("Fish are not earned or spent until an admin unfreezes them.", "Рибки не начисляются и не тратятся, пока админ не разморозит.")
+    val fishHow = t("How to get them", "Как получить")
+    val fishDaily = t("A day in the mod", "День в моде")
+    val fishLike = t("A like on your language", "Лайк на твоём языке")
+    fun fishLikeHint(days: Int) = t("From accounts in Riba for $days+ days, once per person", "От аккаунтов в Riba от $days дн., один раз с человека")
+    val fishLanguage = t("Your new language", "Твой новый язык")
+    fun fishLanguageHint(n: Int) = t("From $n texts, one a day; taken back if removed", "От $n текстов, один в день; забирается при удалении")
+    fun fishPerDay(n: Int) = t("Up to $n a day in all", "Не больше $n в день")
+    val fishHistory = t("History", "История")
+    val fishHistoryEmpty = t("Nothing yet", "Пока пусто")
+    fun fishReason(reason: String) = when (reason) {
+        "daily" -> fishDaily
+        "language_like" -> t("Language like", "Лайк языка")
+        "language_created" -> t("New language", "Новый язык")
+        "purchase" -> t("Purchase", "Покупка")
+        "admin" -> t("From the admins", "От админов")
+        "reversal" -> t("Taken back", "Отозвано")
+        else -> reason
+    }
+    val market = t("Market", "Маркет")
+    val marketHint = t("Profile decorations for fish", "Декорации для профиля за рибки")
+    val marketEmpty = t("Nothing on sale yet", "Пока ничего не продаётся")
+    val marketOwned = t("Owned", "Есть")
+    val kindBadge = t("Badge", "Бейдж")
+    fun marketBuy(price: Int) = t("Buy for $price", "Купить за $price")
+    fun marketConfirm(name: String, price: Int) = t("Buy \"$name\" for $price fish?", "Купить «$name» за $price рибок?")
+    val marketDone = t("Bought, it's in your inventory", "Куплено, лежит в инвентаре")
+    val marketPoor = t("Not enough fish", "Не хватает рибок")
+    val marketOwnedAlready = t("You already have it", "Уже есть")
+    val fishOffline = t("The server did not answer", "Сервер не ответил")
+    val signInFirst = t("Sign in to Riba first", "Сначала войди в Riba аккаунт")
     val promoActivate = t("Activate a promo code", "Активировать промокод")
     val promoActivateHint = t("A code gives a badge, a frame or a name effect", "Промокод даёт бейдж, рамку или эффект имени")
     val promoTitle = t("Promo code", "Промокод")
@@ -782,6 +976,7 @@ class Strings private constructor(val locale: Locale) {
     val myUid = t("My UID", "Мой UID")
     val myUidHint = t("Your account's number in TikTok. Tap to copy", "Номер вашего аккаунта в TikTok. Нажмите, чтобы скопировать")
     val profileInfo = t("Profile info", "Информация о профиле")
+    val profileInfoHint = t("Region, dates, IDs", "Регион, даты, ID")
     val profileAccount = t("Account", "Аккаунт")
     val profileRegion = t("Account region", "Регион аккаунта")
     val profileCreated = t("Created", "Создан")
@@ -834,6 +1029,7 @@ class Strings private constructor(val locale: Locale) {
     val scamLabel = "SCAM"
     val scamTitle = t("Marked as a scammer", "Отмечен как мошенник")
     val scamFooter = t("Marked by TikTok Riba's admins", "Пометили админы TikTok Riba")
+    val scamReason = t("Reason", "Причина")
     val adminGiveBadge = t("Give a badge", "Выдать бейдж")
     val adminNoBadge = t("No badge", "Без бейджа")
     val adminMarkScam = t("Mark as SCAM", "Пометить SCAM")

@@ -61,6 +61,8 @@ object OwnProfile : Feature {
     @Volatile private var followers: Long? = null
     @Volatile private var following: Long? = null
     @Volatile private var likes: Long? = null
+    @Volatile private var hideCounts = false
+    @Volatile private var exactCounts = false
 
     /** The signed-in uid and when it was read: looked up again every few seconds, not on every getter call. */
     @Volatile private var own: String? = null
@@ -88,8 +90,9 @@ object OwnProfile : Feature {
         reload()
         val user = installUser(env)
         val header = runCatching { installHeader(env) }.getOrElse { Diary.e(id, "header hooks failed", it); 0 }
-        Diary.i(id, "User getters: $user of 4, header hooks: $header")
-        return user + header > 0
+        val format = runCatching { installFormat(env) }.getOrElse { Diary.e(id, "count format hook failed", it); 0 }
+        Diary.i(id, "User getters: $user of 4, header hooks: $header, count format: $format")
+        return user + header + format > 0
     }
 
     private fun installUser(env: Env): Int {
@@ -159,6 +162,8 @@ object OwnProfile : Feature {
         followers = Prefs.ownCount('r')
         following = Prefs.ownCount('g')
         likes = Prefs.ownCount('l')
+        hideCounts = Prefs.hideCounts
+        exactCounts = Prefs.exactCounts
     }
 
     /** Whether anything is set: the menu shows it. */
@@ -202,14 +207,51 @@ object OwnProfile : Feature {
     }
 
     private fun headerCount(call: HookCall, kind: (Any) -> Char?) {
-        if (followers == null && following == null && likes == null) return
+        val hide = hideCounts
+        val exact = exactCounts
+        if (!hide && !exact && followers == null && following == null && likes == null) return
         val data = call.thisObject ?: return
         val k = runCatching { kind(data) }.getOrNull() ?: return
-        val value = set(k) ?: return
-        val owner = owners[data]?.get() ?: return
-        if (!ownCommon(commonOfOwner(owner))) return
-        call.result = if (call.method.returnType == String::class.java) compact(value) else boxed(call, value)
+        val owner = owners[data]?.get()
+        val own = owner != null && ownCommon(commonOfOwner(owner))
+        val text = call.method.returnType == String::class.java
+        if (!own && hide && owner != null) {
+            // Someone else's page: a dash, as TikTok writes a count it does not have.
+            call.result = if (text) "–" else null
+            return
+        }
+        val value = if (own) set(k) else null
+        if (value != null) {
+            call.result = if (text) (if (exact) full(value) else compact(value)) else boxed(call, value)
+            return
+        }
+        if (exact && text) {
+            val field = when (k) {
+                'r' -> "followerCount"
+                'g' -> "followingCount"
+                else -> "totalFavorite"
+            }
+            val real = runCatching { dataFields[field]?.get(data) as? Number }.getOrNull() ?: return
+            call.result = full(real.toLong())
+        }
     }
+
+    /** TikTok's count formatter (anchor count.format): the number in full. */
+    private fun installFormat(env: Env): Int {
+        val ref = env.target.anchor("count.format") ?: return 0
+        val cls = env.findClass(ref.substringBefore('#')) ?: return 0
+        val m = cls.declaredMethods.firstOrNull {
+            it.name == ref.substringAfter('#') && it.parameterTypes.size == 3 && it.parameterTypes[1] == Number::class.java
+        } ?: return 0
+        return if (Hooks.after(m) { call ->
+                if (!exactCounts) return@after
+                val n = (call.args[1] as? Number)?.toLong() ?: return@after
+                if (n >= 0) call.result = full(n)
+            } != null) 1 else 0
+    }
+
+    /** 1 234 567, grouped as the phone's language groups. */
+    fun full(n: Long): String = String.format(Locale.getDefault(), "%,d", n)
 
     private val HookCall.method: Method get() = member as Method
 

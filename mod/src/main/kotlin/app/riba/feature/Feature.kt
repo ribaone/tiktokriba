@@ -22,6 +22,12 @@ import app.riba.feature.feed.HideFrom
 import app.riba.feature.feed.InstantPause
 import app.riba.feature.feed.VideoStats
 import app.riba.feature.profile.OwnProfile
+import app.riba.feature.profile.ProfileGrid
+import app.riba.feature.ui.AvatarShapes
+import app.riba.feature.ui.AppIcon
+import app.riba.feature.ui.Loaders
+import app.riba.feature.ui.Splash
+import app.riba.ui.Pick
 import app.riba.feature.ghost.Ghost
 import app.riba.feature.feed.MaxQuality
 import app.riba.feature.feed.SeekEverywhere
@@ -59,6 +65,7 @@ import app.riba.feature.theme.ThemeEngine
 import app.riba.feature.ui.CleanUi
 import app.riba.feature.ui.CustomFont
 import app.riba.feature.ui.NoBreaks
+import app.riba.testtools.TestTools
 
 /**
  * A feature is one thing the mod does. It installs its hooks once per process
@@ -129,6 +136,12 @@ internal val features: List<Feature> = listOf(
     UploadQuality,
     VideoStats,
     OwnProfile,
+    ProfileGrid,
+    AvatarShapes,
+    Pick,
+    Loaders,
+    Splash,
+    AppIcon,
     CleanLinks,
     ExternalBrowser,
     AllowCapture,
@@ -146,4 +159,6 @@ internal val features: List<Feature> = listOf(
     ProfileBadge,
     NameMarks,
     ProfileMenuEntry,
+    // Off by default: request monitor, request builder, realtime, API list.
+    TestTools,
 )

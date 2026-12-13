@@ -241,6 +241,9 @@ object RibaAccount : Feature {
         }
     }
 
+    /** Asks for the account again on its own thread, without waiting for an answer. */
+    fun refreshNow() = handler.post { runCatching { refresh(app.riba.Riba.env) } }
+
     /** This account's SCAM mark, if the server has one. */
     fun scam(): Profiles.Scam? = account?.optJSONObject("profile")?.let { runCatching { Profiles.parse(it).scam }.getOrNull() }
 
@@ -265,12 +268,14 @@ object RibaAccount : Feature {
             uid = null
             return false
         }
+        if (uid != me) RibaFish.forget()
         uid = me
         Prefs.ribaToken(me)?.let { token ->
             val reply = RibaApi.get("/v1/account", token)
             when {
                 reply.ok -> {
                     account = reply.json
+                    RibaFish.daily(me, token)
                     return true
                 }
                 reply.status == 401 -> Prefs.setRibaToken(me, null)

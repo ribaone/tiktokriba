@@ -37,6 +37,9 @@ class Kit(val context: Context, val palette: Palette, private val native: Boolea
 
     fun dp(value: Int): Int = dp(value.toFloat())
 
+    /** Card corners: Material 3's large ones on the mod's own (not TikTok-measured) screens when a Material scheme is on. */
+    val cardRadius: Int get() = if (!native && app.riba.feature.theme.ThemeEngine.schemes != null) 20 else 8
+
     private val inset get() = palette.inset
 
     fun text(value: CharSequence, font: Int = Tux.Font.BODY, color: Int = palette.text): TextView =
@@ -81,7 +84,7 @@ class Kit(val context: Context, val palette: Palette, private val native: Boolea
             addView(View(context), LinearLayout.LayoutParams(1, dp(12)))
         }
         val card = vertical().apply {
-            background = rounded(palette.card, if (palette.card == palette.background) 0 else 8)
+            background = rounded(palette.card, if (palette.card == palette.background) 0 else cardRadius)
             clipToOutline = true
             rows.forEachIndexed { i, row ->
                 if (i > 0) addView(divider())

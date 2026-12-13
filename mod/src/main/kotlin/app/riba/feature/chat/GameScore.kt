@@ -20,9 +20,6 @@ import java.lang.reflect.Proxy
 object GameScore : Feature {
     override val id = "games"
 
-    /** The server takes the score as a float, which is exact up to 16 777 216. */
-    const val MAX = 9_999_999
-
     override fun wants(env: Env) = env.isMainProcess
 
     override fun install(env: Env): Boolean {
@@ -35,7 +32,7 @@ object GameScore : Feature {
         return Hooks.before(handle) { call ->
             val score = Prefs.gameScore
             val params = call.args[0]
-            if (score > 0 && params != null) {
+            if (score != 0L && params != null) {
                 withScore(params, score)?.let {
                     call.args[0] = it
                     Diary.i(id, "the game's score goes to the chat as $score")
@@ -45,7 +42,7 @@ object GameScore : Feature {
     }
 
     /** [params] with [score] for its score; null if the game had none. */
-    internal fun withScore(params: Any, score: Int): Any? {
+    internal fun withScore(params: Any, score: Long): Any? {
         val type = interfacesOf(params.javaClass).firstOrNull { i -> i.methods.any { it.name == "getScore" && it.parameterTypes.isEmpty() } }
         if (type == null) {
             Diary.w(id, "the game's parameters have no score")

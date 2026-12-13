@@ -12,6 +12,34 @@ fun main(args: Array<String>) {
         exitProcess(2)
     }
 
+    // Test tools: only the protobuf models of an apk.
+    options["proto-catalog"]?.let { apk ->
+        val out = File(need("out"))
+        val catalog = ProtoCatalog()
+        org.apache.commons.compress.archivers.zip.ZipFile.builder().setFile(File(apk)).get().use { zip ->
+            val dexes = zip.entries.toList().map { it.name }.filter { it.startsWith("classes") && it.endsWith(".dex") && !it.contains('/') }
+            Anchors.find(zip, dexes) { catalog.visit(it) }
+        }
+        val result = catalog.finish()
+        out.writeText(result.json)
+        println(result.note)
+        return
+    }
+
+    // Test tools: only the API list of an apk, for checking what the patcher finds.
+    options["api-catalog"]?.let { apk ->
+        val out = File(need("out"))
+        val catalog = ApiCatalog()
+        org.apache.commons.compress.archivers.zip.ZipFile.builder().setFile(File(apk)).get().use { zip ->
+            val dexes = zip.entries.toList().map { it.name }.filter { it.startsWith("classes") && it.endsWith(".dex") && !it.contains('/') }
+            Anchors.find(zip, dexes) { catalog.visit(it) }
+        }
+        val result = catalog.finish(options["version"] ?: "?")
+        out.writeText(result.json)
+        println(result.note)
+        return
+    }
+
     val config = Patch.Config(
         base = File(need("base")),
         mod = File(need("mod")),

@@ -31,6 +31,7 @@ object Marks {
     private const val NAME_ONLY = 0x52494d4e // "RIMN": only the name's style goes on this view, no marks after it
     private const val UNSTYLED = 0x52494d55 // "RIMU": only the marks go on this view, not the name's style
     private const val LEADING = 0x52494d4c // "RIML": the name is the first so many characters of a sentence: only they are styled
+    private const val NAME = 0x52494d41 // "RIMA": the name the marks were put on, to tell when the view shows another one
 
     /** Marker for our spans, to find and drop them. */
     private interface Ours
@@ -104,6 +105,7 @@ object Marks {
         synchronized(marked) { marked[label] = Unit }
         if (app.riba.BuildConfig.DEV) app.riba.core.Diary.i("namemarks", "name of $uid: ${label.text?.take(24)} (${label.javaClass.simpleName} ${System.identityHashCode(label)})")
         label.setTag(TAG, uid)
+        label.setTag(NAME, null)
         label.setTag(NAME_ONLY, !marks || leading > 0)
         label.setTag(LEADING, leading.takeIf { it > 0 })
         label.setTag(UNSTYLED, !style)
@@ -125,9 +127,15 @@ object Marks {
                 val text = label.text as? CharSequence ?: return
                 if (text is Spanned && (text.getSpans(0, text.length, Ours::class.java).isNotEmpty() ||
                         text.getSpans(0, text.length, NameStyles.Span::class.java).isNotEmpty())) return
+                // A reused row (replies, lists) gets another person's name before it is
+                // marked for them: the last person's marks must not come back on it.
+                if (!sameName(label, text.toString())) {
+                    label.setTag(TAG, null)
+                    return
+                }
                 val profile = Profiles.cached(uid) ?: return
                 if (!profile.marksName) return
-                label.post { show(label, uid, profile) }
+                label.post { if (label.getTag(TAG) == uid) show(label, uid, profile) }
             }
 
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -135,10 +143,25 @@ object Marks {
         })
     }
 
+    /** Whether [shown] still starts with the name the view was marked for (unknown: yes). */
+    private fun sameName(label: TextView, shown: String): Boolean {
+        val was = label.getTag(NAME) as? String ?: return true
+        val leading = label.getTag(LEADING) as? Int
+        val name = (if (leading != null) was.take(leading) else was).trim().removeSuffix("…")
+        // Either may be the one cut short with "…" (fit).
+        val now = shown.trim().removeSuffix("…")
+        return name.isEmpty() || now.startsWith(name) || (now.isNotEmpty() && name.startsWith(now))
+    }
+
     private fun show(label: TextView, uid: String, profile: Profiles.Profile) {
         if (label.getTag(TAG) != uid) return // the view shows someone else by now
         val current = label.text ?: return
         val name = without(current)
+        if (!sameName(label, name.toString())) {
+            label.setTag(TAG, null)
+            return
+        }
+        label.setTag(NAME, name.toString())
         val marks = label.getTag(NAME_ONLY) != true
         val badge = profile.badge?.takeIf { marks }
         val scam = profile.scam?.takeIf { marks }

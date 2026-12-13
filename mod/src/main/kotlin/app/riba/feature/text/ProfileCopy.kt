@@ -160,15 +160,52 @@ object ProfileCopy : Feature {
         }
         val s = Strings.of(activity.resources)
         val name = (Reflect.call(user, "getNickname") as? String)?.takeIf { it.isNotBlank() }
+        val handle = (Reflect.call(user, "getUniqueId") as? String)?.takeIf { it.isNotBlank() }
         val bio = (Reflect.call(user, "getSignature") as? String)?.takeIf { it.isNotBlank() }
         val uid = (Reflect.call(user, "getUid") as? String)?.takeIf { it.isNotBlank() && it != "0" }
-        val options = listOfNotNull(
-            Sheet.Option(s.profileInfo, null, { c -> Glyph.info(c) }) { ProfileInfoSheet.show(activity, user) },
-            name?.let { Sheet.Option(s.copyName, it, { c -> Glyph.document(c) }) { copy(activity, it, s.copied) } },
-            bio?.let { Sheet.Option(s.copyBio, it.lineSequence().first().take(60), { c -> Glyph.note(c) }) { copy(activity, it, s.copied) } },
-            uid?.let { Sheet.Option(s.copyUid, it, { c -> Glyph.document(c) }) { copy(activity, it, s.copied) } },
-        ) + (uid?.let { app.riba.feature.server.ServerActions.options(activity, it) }.orEmpty())
-        if (options.isNotEmpty()) Sheet.show(activity, null, options)
+        val avatar = runCatching {
+            val model = Reflect.call(user, "getAvatarThumb") ?: Reflect.call(user, "getAvatarMedium")
+            (Reflect.call(model!!, "getUrlList") as? List<*>)?.firstOrNull() as? String
+        }.getOrNull()
+        val groups = listOf(
+            Sheet.Group(null, listOf(Sheet.Option(s.profileInfo, s.profileInfoHint, { c -> Glyph.info(c) }) { ProfileInfoSheet.show(activity, user) })),
+            Sheet.Group(s.copyTitle, listOfNotNull(
+                name?.let { Sheet.Option(s.copyName, it, { c -> Glyph.text(c) }) { copy(activity, it, s.copied) } },
+                handle?.let { Sheet.Option(s.copyHandle, "@$it", { c -> Glyph.person(c) }) { copy(activity, "@$it", s.copied) } },
+                bio?.let { Sheet.Option(s.copyBio, it.lineSequence().first().take(60), { c -> Glyph.note(c) }) { copy(activity, it, s.copied) } },
+                uid?.let { Sheet.Option(s.copyUid, it, { c -> Glyph.document(c) }) { copy(activity, it, s.copied) } },
+            )),
+            Sheet.Group("TikTok Riba", uid?.let { app.riba.feature.server.ServerActions.options(activity, it) }.orEmpty()),
+        )
+        Sheet.show(activity, null, groups, null, emptyList()) { kit -> header(kit, name, handle, avatar) }
+    }
+
+    /** The person at the top of the menu: avatar, name, @username. */
+    private fun header(kit: app.riba.ui.Kit, name: String?, handle: String?, avatar: String?): View {
+        val p = kit.palette
+        val picture = android.widget.ImageView(kit.context).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            background = kit.rounded(p.divider, 28)
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) = outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        avatar?.let { url -> app.riba.feature.server.ProfileBadge.Icons.load(url) { bitmap -> bitmap?.let(picture::setImageBitmap) } }
+        return LinearLayout(kit.context).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(kit.dp(20), kit.dp(2), kit.dp(20), kit.dp(14))
+            addView(picture, LinearLayout.LayoutParams(kit.dp(48), kit.dp(48)).apply { marginEnd = kit.dp(12) })
+            addView(kit.vertical(kit.text(name ?: handle.orEmpty(), app.riba.ui.Tux.Font.TITLE).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }).apply {
+                if (handle != null) addView(kit.text("@$handle", app.riba.ui.Tux.Font.CAPTION, p.textSecondary).apply {
+                    maxLines = 1
+                    setPadding(0, kit.dp(2), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
     }
 
     private fun copy(context: Context, text: String, done: String) {

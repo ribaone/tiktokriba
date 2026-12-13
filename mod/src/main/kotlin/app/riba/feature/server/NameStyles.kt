@@ -27,7 +27,9 @@ import kotlin.math.sin
  *
  * Moving names are redrawn about 30 times a second while they are on screen,
  * all by one frame callback that stops when none is shown; with
- * Prefs.styleMotion off they are drawn still.
+ * Prefs.styleMotion off they are drawn still. A TextView with an Editor
+ * (selectable or editable text) draws its text from cached blocks that
+ * invalidate() alone does not redraw: those blocks are marked dirty first.
  */
 object NameStyles {
     /** How long one round of each movement takes. */
@@ -182,15 +184,45 @@ object NameStyles {
                 }
                 if (!view.isAttachedToWindow) continue
                 any = true
-                if (!skip && view.isShown) view.invalidate()
+                if (!skip && view.isShown) redraw(view, spans)
             }
             ticking = any
             if (any) Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
+    private val editorField by lazy { runCatching { TextView::class.java.getDeclaredField("mEditor").apply { isAccessible = true } }.getOrNull() }
+    private var dirtyBlocks: java.lang.reflect.Method? = null
+    private var noDirtyBlocks = false
+
+    /**
+     * Draws [view] again with its name's next look. With an Editor the text's
+     * cached blocks are marked dirty (Editor.invalidateTextDisplayList, hidden);
+     * failing that, setting the spans again makes TextView do it itself.
+     */
+    private fun redraw(view: TextView, spans: Array<Span>) {
+        val editor = runCatching { editorField?.get(view) }.getOrNull()
+        if (editor != null) {
+            val dirty = dirtyBlocks ?: if (noDirtyBlocks) null else runCatching {
+                editor.javaClass.getDeclaredMethod("invalidateTextDisplayList").apply { isAccessible = true }
+            }.getOrNull().also { dirtyBlocks = it; noDirtyBlocks = it == null }
+            val done = dirty != null && runCatching { dirty.invoke(editor) }.isSuccess
+            if (!done) (view.text as? Spannable)?.let { text ->
+                for (span in spans) {
+                    val start = text.getSpanStart(span)
+                    if (start >= 0) text.setSpan(span, start, text.getSpanEnd(span), text.getSpanFlags(span))
+                }
+            }
+        }
+        view.invalidate()
+    }
+
     /** Keeps [label] redrawn while its name moves. Main thread. */
     fun animate(label: TextView) {
+        if (app.riba.BuildConfig.DEV && !moving.containsKey(label)) app.riba.core.Diary.i(
+            "namestyles", "moving name in ${label.javaClass.name}: layout ${label.layout?.javaClass?.simpleName}, " +
+                "editor ${runCatching { editorField?.get(label) != null }.getOrNull()}, attached ${label.isAttachedToWindow}",
+        )
         moving[label] = Unit
         if (!ticking) {
             ticking = true

@@ -22,7 +22,7 @@ object ServerActions {
         if (me == null || me == uid) return emptyList()
         val profile = Profiles.cached(uid)
         return listOfNotNull(
-            Sheet.Option(s.reportScam, s.reportScamHint, { c -> Glyph.warning(c) }) { report(activity, uid) },
+            Sheet.Option(s.reportScam, s.reportScamHint, { c -> Glyph.warning(c) }, danger = true) { report(activity, uid) },
             if (RibaAccount.can("badges.give")) Sheet.Option(s.adminGiveBadge, s.adminHint, { c -> Glyph.heart(c) }) { giveBadge(activity, uid) } else null,
             if (RibaAccount.can("scam.mark")) {
                 if (profile?.scam != null) Sheet.Option(s.adminUnmarkScam, s.adminHint, { c -> Glyph.shield(c) }) { unmarkScam(activity, uid) }

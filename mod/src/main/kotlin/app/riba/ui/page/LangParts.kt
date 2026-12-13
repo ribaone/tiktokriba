@@ -92,7 +92,7 @@ internal object LangParts {
         Sheet.show(screen.activity, title, options.map { (option, label) -> tick(label, option == chosen) { pick(option) } })
 
     fun tick(label: String, on: Boolean, action: () -> Unit) =
-        Sheet.Option(label, null, { color -> if (on) Glyph.check(color) else ColorDrawable(Color.TRANSPARENT) }, action)
+        Sheet.Option(label, null, { color -> if (on) Glyph.check(color) else ColorDrawable(Color.TRANSPARENT) }, action = action)
 
     /** A text before, struck through, and after. */
     fun change(screen: RibaScreen, change: Change) = screen.kit.run {

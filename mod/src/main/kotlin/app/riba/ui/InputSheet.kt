@@ -39,6 +39,8 @@ class InputSheet private constructor(
         val exact: Boolean = false,
         /** One line with the number keyboard. */
         val number: Boolean = false,
+        /** With [number]: a minus is allowed. */
+        val signed: Boolean = false,
         val max: Int = 0,
         val buttons: List<Sheet.Button> = emptyList(),
         val refuse: (String) -> String? = { null },
@@ -55,7 +57,7 @@ class InputSheet private constructor(
             minLines = 3
             maxLines = 8
             if (extra.number) {
-                inputType = InputType.TYPE_CLASS_NUMBER
+                inputType = InputType.TYPE_CLASS_NUMBER or (if (extra.signed) InputType.TYPE_NUMBER_FLAG_SIGNED else 0)
                 setSingleLine()
             }
             gravity = Gravity.TOP or Gravity.START

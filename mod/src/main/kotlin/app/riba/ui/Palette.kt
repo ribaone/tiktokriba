@@ -99,6 +99,29 @@ class Palette(
         }
 
         /** No measuring: plain light or dark, following the phone. */
+        /**
+         * Material 3 colours from the scheme ThemeEngine holds (the first-run
+         * screen builds one for itself), or null when there is none.
+         */
+        fun material(activity: Activity): Palette? {
+            val schemes = app.riba.feature.theme.ThemeEngine.schemes ?: return null
+            val dark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val m = if (dark) schemes.second else schemes.first
+            val dp16 = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 16f, activity.resources.displayMetrics).toInt()
+            return Palette(
+                dark = dark,
+                background = m.surface,
+                card = m.containerHigh,
+                inset = dp16,
+                text = m.onSurface,
+                textSecondary = m.onSurfaceVariant,
+                divider = m.outlineVariant,
+                ripple = withAlpha(m.onSurface, 0x1F),
+                accent = m.primary,
+            )
+        }
+
         fun basic(activity: Activity): Palette {
             val dark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES

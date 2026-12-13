@@ -23,6 +23,8 @@ class Axml(bytes: ByteArray) {
 
     /** One attribute of one element, with a setter that rewrites it in place. */
     inner class Attribute(val element: String, val name: String, val resId: Int, private val offset: Int) {
+        fun offsetIn(pos: Int, size: Int) = offset in pos until pos + size
+
         /** The attribute's string value, or null when it is not a string. */
         val value: String?
             get() {
@@ -44,6 +46,100 @@ class Axml(bytes: ByteArray) {
             data[offset + 15] = TYPE_STRING.toByte()
             putInt(offset + 16, index)
         }
+
+        /** Points a reference attribute (@id) at [id]. */
+        fun setRef(id: Int) {
+            putInt(offset + 8, -1)
+            putShort(offset + 12, 8)
+            data[offset + 14] = 0
+            data[offset + 15] = TYPE_REFERENCE.toByte()
+            putInt(offset + 16, id)
+        }
+    }
+
+    /** Chunks to put in after the byte at a position, by addAliases. */
+    private val inserts = sortedMapOf<Int, ByteArray>()
+
+    class Alias(val name: String, val icon: Int, val enabled: Boolean)
+
+    /**
+     * Copies of the activity-alias named [template] (its intent filters
+     * with it), one for each of [aliases], each with its own name, icon and
+     * enabled state, put right after it. The template itself keeps its
+     * name but stops being a launcher entry: its LAUNCHER category becomes
+     * DEFAULT, so intents that name it still open it.
+     */
+    fun addAliases(template: String, aliases: List<Alias>) {
+        var pos = short(2)
+        var start = -1
+        var depth = 0
+        var end = -1
+        while (pos < data.size) {
+            val type = short(pos)
+            val size = int(pos + 4)
+            if (type == 0x0102) {
+                if (start < 0 && strings[int(pos + 20)] == "activity-alias" &&
+                    attributes.any { it.offsetIn(pos, size) && it.resId == NAME && it.value == template }
+                ) start = pos
+                if (start >= 0) depth++
+            } else if (type == 0x0103 && start >= 0) {
+                depth--
+                if (depth == 0) {
+                    end = pos + size
+                    break
+                }
+            }
+            pos += size
+        }
+        if (start < 0 || end < 0) throw PatchException("no activity-alias $template")
+        fun nameIndex(name: String, id: Int) = strings.indices.firstOrNull { it < resourceIds.size && resourceIds[it] == id && strings[it] == name }
+            ?: throw PatchException("the manifest has no attribute name $name")
+        val icon = nameIndex("icon", ICON)
+        val round = nameIndex("roundIcon", ROUND_ICON)
+        val enabled = nameIndex("enabled", ENABLED)
+        val startSize = int(start + 4)
+        val attrStart = short(start + 16 + 8)
+        val attrSize = short(start + 16 + 10)
+        val attrCount = short(start + 16 + 12)
+        val ns = int(start + 16 + attrStart) // the first attribute's namespace
+        val rest = data.copyOfRange(start + startSize, end)
+        val out = ByteArrayOutputStream()
+        for (alias in aliases) {
+            val attrs = mutableListOf<Pair<Int, ByteArray>>()
+            for (i in 0 until attrCount) {
+                val a = start + 16 + attrStart + i * attrSize
+                val name = int(a + 4)
+                val resId = if (name < resourceIds.size) resourceIds[name] else 0
+                if (resId == ICON || resId == ROUND_ICON || resId == ENABLED) continue
+                val bytes = data.copyOfRange(a, a + 20)
+                if (resId == NAME) {
+                    val index = strings.size
+                    strings += alias.name
+                    ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(8, index).putShort(12, 8).put(14, 0)
+                        .put(15, TYPE_STRING.toByte()).putInt(16, index)
+                }
+                attrs += resId to bytes
+            }
+            fun attr(name: Int, type: Int, value: Int) = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
+                .putInt(ns).putInt(name).putInt(-1).putShort(8).put(0).put(type.toByte()).putInt(value).array()
+            attrs += ICON to attr(icon, TYPE_REFERENCE, alias.icon)
+            attrs += ROUND_ICON to attr(round, TYPE_REFERENCE, alias.icon)
+            attrs += ENABLED to attr(enabled, TYPE_BOOLEAN, if (alias.enabled) -1 else 0)
+            attrs.sortWith { a, b -> Integer.compareUnsigned(a.first, b.first) }
+            val head = ByteBuffer.allocate(16 + 20 + attrs.size * 20).order(ByteOrder.LITTLE_ENDIAN)
+            head.put(data, start, 16 + 20)
+            head.putInt(4, head.capacity())
+            head.putShort(16 + 8, 20).putShort(16 + 10, 20).putShort(16 + 12, attrs.size.toShort())
+            head.putShort(16 + 14, 0).putShort(16 + 16, 0).putShort(16 + 18, 0)
+            head.position(16 + 20)
+            attrs.forEach { head.put(it.second) }
+            out.write(head.array())
+            out.write(rest)
+        }
+        inserts[end] = out.toByteArray()
+        // The template: no longer in the launcher.
+        attributes.filter { it.element == "category" && it.resId == NAME && it.value == LAUNCHER && it.offsetIn(start, end - start) }
+            .forEach { it.set("android.intent.category.DEFAULT") }
     }
 
     val attributes: List<Attribute>
@@ -99,7 +195,13 @@ class Axml(bytes: ByteArray) {
         val out = ByteArrayOutputStream()
         out.write(data, 0, poolStart)
         out.write(pool)
-        out.write(data, poolEnd, data.size - poolEnd)
+        var from = poolEnd
+        for ((at, bytes) in inserts) {
+            out.write(data, from, at - from)
+            out.write(bytes)
+            from = at
+        }
+        out.write(data, from, data.size - from)
         val bytes = out.toByteArray()
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, bytes.size)
         return bytes
@@ -192,6 +294,13 @@ class Axml(bytes: ByteArray) {
 
     companion object {
         private const val TYPE_STRING = 0x03
+        private const val TYPE_REFERENCE = 0x01
+        private const val TYPE_BOOLEAN = 0x12
+        private const val NAME = 0x01010003
+        private const val ICON = 0x01010002
+        private const val ROUND_ICON = 0x0101052c
+        private const val ENABLED = 0x0101000e
+        private const val LAUNCHER = "android.intent.category.LAUNCHER"
         private const val UTF8_FLAG = 0x100
         private const val SORTED_FLAG = 0x1
     }

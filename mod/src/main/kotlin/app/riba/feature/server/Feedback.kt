@@ -33,7 +33,8 @@ object Feedback {
 
     val device: String get() = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
 
-    fun send(kind: Kind, text: String, contact: String?, withDiary: Boolean, then: (Sent) -> Unit) {
+    /** [extra] goes before the diary (a crash report), so it is read first. */
+    fun send(kind: Kind, text: String, contact: String?, withDiary: Boolean, extra: String? = null, then: (Sent) -> Unit) {
         RibaAccount.handler.post {
             val token = RibaAccount.token() ?: run {
                 main.post { then(Sent.SignedOut) }
@@ -44,7 +45,10 @@ object Feedback {
                 .put("text", text.trim())
                 .put("device", device)
             contact?.trim()?.takeIf { it.isNotEmpty() }?.let { body.put("contact", it.take(200)) }
-            if (withDiary) body.put("diary", Diary.read().takeLast(DIARY_MAX).ifEmpty { null } ?: JSONObject.NULL)
+            if (withDiary) {
+                val diary = listOfNotNull(extra?.take(40_000), Diary.read().takeLast(DIARY_MAX)).filter { it.isNotEmpty() }
+                body.put("diary", diary.joinToString("\n\n----- diary -----\n").ifEmpty { null } ?: JSONObject.NULL)
+            }
             val reply = runCatching { RibaApi.post("/v1/feedback", body, token, readTimeoutMs = 30_000) }.getOrNull()
             val sent = when {
                 reply == null || reply.status == -1 -> Sent.Offline

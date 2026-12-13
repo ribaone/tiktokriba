@@ -29,6 +29,20 @@ class Target private constructor(private val props: Properties) {
     fun anchor(name: String): String? = props.getProperty("anchor.$name")?.takeIf { it.isNotBlank() }
 
     /** Resource id of the drawable that now holds the TikTok Riba glyph, or 0. */
+    /** App icons the patcher added: name -> drawable id, in order ("riba" first). */
+    val icons: Map<String, Int>
+        get() {
+            val order = listOf("riba", "light", "mono", "pink", "cyan", "tiktok")
+            return props.stringPropertyNames().filter { it.startsWith("icon.") && it.count { c -> c == '.' } == 1 }
+                .map { it.removePrefix("icon.") }
+                .sortedBy { order.indexOf(it).let { i -> if (i < 0) 99 else i } }
+                .mapNotNull { name -> parseId(props.getProperty("icon.$name"))?.let { name to it } }
+                .toMap()
+        }
+
+    val iconAliasPrefix: String? get() = props.getProperty("icon.alias.prefix")
+    val iconLauncher: String? get() = props.getProperty("icon.launcher")
+
     val glyphRes: Int get() = props.getProperty("res.glyph")?.let(::parseId) ?: 0
 
     /** The compiled 24dp glyph the patcher added to the apk, as a path inside it. */

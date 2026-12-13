@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon "light": foreground (AppIcons in the patcher). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group android:translateX="-8">
+        <group android:translateX="-12" android:translateY="-9">
+            <path android:fillColor="#25F4EE" android:fillType="evenOdd" android:pathData="M236 512 C292 429 383 375 487 375 C585 375 661 427 699 476 L788 415 Q805 403 805 425 V599 Q805 621 788 609 L699 548 C661 597 585 649 487 649 C383 649 292 595 236 512 Z M365 478 A18 18 0 1 0 365 514 A18 18 0 1 0 365 478 Z" />
+        </group>
+        <group android:translateX="12" android:translateY="9">
+            <path android:fillColor="#FE2C55" android:fillType="evenOdd" android:pathData="M236 512 C292 429 383 375 487 375 C585 375 661 427 699 476 L788 415 Q805 403 805 425 V599 Q805 621 788 609 L699 548 C661 597 585 649 487 649 C383 649 292 595 236 512 Z M365 478 A18 18 0 1 0 365 514 A18 18 0 1 0 365 478 Z" />
+        </group>
+        <path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="M236 512 C292 429 383 375 487 375 C585 375 661 427 699 476 L788 415 Q805 403 805 425 V599 Q805 621 788 609 L699 548 C661 597 585 649 487 649 C383 649 292 595 236 512 Z M365 478 A18 18 0 1 0 365 514 A18 18 0 1 0 365 478 Z" />
+    </group>
+    <path android:fillColor="#FFFFFF" android:pathData="M337 496 A20 20 0 1 0 377 496 A20 20 0 1 0 337 496 Z" />
+</vector>

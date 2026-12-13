@@ -28,7 +28,10 @@ class SetupActivity : Activity() {
             else android.R.style.Theme_DeviceDefault_Light_NoActionBar,
         )
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(ColorDrawable(Palette.basic(this).background))
+        // This screen is always Material 3, whatever theme is chosen for TikTok: only the scheme is built, TikTok is not recoloured.
+        runCatching { app.riba.feature.theme.ThemeEngine.build(this, theme = app.riba.feature.theme.ThemeEngine.MATERIAL, user = emptyMap()) }
+            .onFailure { Diary.w("setup", "no Material scheme", it) }
+        window.setBackgroundDrawable(ColorDrawable((Palette.material(this) ?: Palette.basic(this)).background))
         screen = RibaScreen.openStandalone(this, SetupPage { start() }) {
             if (!done && !isFinishing && !isChangingConfigurations) finishAndRemoveTask()
         }

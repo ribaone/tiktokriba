@@ -85,6 +85,9 @@ object ThemeEngine : Feature {
     internal fun accent(dark: Boolean): Int? = schemes?.let { if (dark) it.second.primary else it.first.primary }
         ?: Prefs.themeColors(TIKTOK)["accent"]?.takeIf { Prefs.theme == TIKTOK }?.let { it or (0xFF shl 24) }
 
+    /** The theme's third colour, when a Material theme is on. */
+    internal fun tertiary(dark: Boolean): Int? = schemes?.let { if (dark) it.second.tertiary else it.first.tertiary }
+
     override fun install(env: Env): Boolean {
         startedWith = stateKey()
         wallpaperPalettes(env.base)

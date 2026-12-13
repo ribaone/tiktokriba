@@ -112,7 +112,30 @@ object ProfileBadge : Feature {
             }
             Diary.i(id, "own profile menu: $hooked hooks")
         }
+        // Pull to refresh on a profile: TikTok's ProfileState (real name) says it is
+        // refreshing; the Riba profile of whoever is on screen is asked for again with it.
+        env.findClass(PROFILE_STATE)?.let { state ->
+            runCatching { state.getMethod("isRefreshing") }.getOrNull()?.let { m ->
+                if (Hooks.after(m) { call -> if (call.result == true) pulled() } == null) Diary.w(id, "no pull hook")
+            }
+        } ?: Diary.w(id, "no ProfileState")
         return true
+    }
+
+    private const val PROFILE_STATE = "com.ss.android.ugc.profile.platform.framework.aweme.profile.viewmodel.ProfileState"
+
+    @Volatile private var pulledAt = 0L
+
+    /** A profile is being pulled to refresh: its Riba profile again, once per pull. */
+    private fun pulled() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - pulledAt < 2_000) return
+        pulledAt = now
+        main.post {
+            val shown = synchronized(labels) { labels.filterKeys { it.isAttachedToWindow }.values.toSet() }
+            if (shown.isNotEmpty()) Diary.i(id, "pulled: asking again for ${shown.size} profile(s)")
+            shown.forEach(::refresh)
+        }
     }
 
     private const val OWN_MENU = "com.ss.android.ugc.profile.business.profile.ProfileNavbarMenuProtocol"
@@ -513,17 +536,70 @@ object ProfileBadge : Feature {
         val wanted = badge.id == SUPPORTER && RibaAccount.ownedBadges().none { it.id == badge.id }
         val buttons = listOfNotNull(
             if (wanted) Sheet.Button(s.badgeWant, primary = true) { RibaScreen.open(activity, SupporterPage(badge)) } else null,
-            Sheet.Button(s.gotIt, primary = true),
+            Sheet.Button(s.gotIt, primary = !wanted),
         )
-        Sheet.show(activity, badge.name, emptyList(), body = badge.description.ifBlank { null }, buttons = buttons)
+        Sheet.show(activity, badge.name, emptyList(), badge.description.ifBlank { null }, buttons) { kit ->
+            val size = kit.dp(88)
+            val glow = badge.color?.let { runCatching { Color.parseColor(it) }.getOrNull() } ?: kit.palette.accent
+            android.widget.FrameLayout(activity).apply {
+                setPadding(0, kit.dp(6), 0, kit.dp(12))
+                // A soft disc in the badge's colour behind the picture.
+                addView(View(activity).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        gradientType = GradientDrawable.RADIAL_GRADIENT
+                        gradientRadius = size * 0.75f
+                        colors = intArrayOf(Sheet.withAlpha(glow, 0x55), Sheet.withAlpha(glow, 0x00))
+                    }
+                }, android.widget.FrameLayout.LayoutParams(size + kit.dp(48), size + kit.dp(48), Gravity.CENTER))
+                addView(ImageView(activity).apply {
+                    setImageDrawable(Icons.cached(badge.iconUrl)?.let { BitmapDrawable(resources, it) } ?: fallback(badge, size))
+                    Icons.load(badge.iconUrl) { bitmap -> bitmap?.let { setImageDrawable(BitmapDrawable(resources, it)) } }
+                }, android.widget.FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            }
+        }
     }
 
     /** Why the person is marked SCAM and since when, in a sheet. */
     fun openScam(activity: Activity, scam: Profiles.Scam) {
         val s = Strings.of(activity.resources)
         val date = markedOn(scam, s)
-        Sheet.show(activity, s.scamTitle, emptyList(), body = scam.reason + "\n\n" + s.scamFooter + (date?.let { ", $it" } ?: ""),
-            buttons = listOf(Sheet.Button(s.gotIt, primary = true)))
+        Sheet.show(activity, null, emptyList(), null, listOf(Sheet.Button(s.gotIt, primary = true))) { kit ->
+            val p = kit.palette
+            val red = 0xFFFE2C55.toInt()
+            kit.vertical().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(kit.dp(16), kit.dp(4), kit.dp(16), kit.dp(4))
+                addView(android.widget.FrameLayout(activity).apply {
+                    background = kit.rounded(Sheet.withAlpha(red, 0x26), 36)
+                    addView(ImageView(activity).apply { setImageDrawable(Glyph.warning(red)) },
+                        android.widget.FrameLayout.LayoutParams(kit.dp(36), kit.dp(36), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(kit.dp(72), kit.dp(72)))
+                addView(kit.text("SCAM", app.riba.ui.Tux.Font.LARGE, red).apply {
+                    gravity = Gravity.CENTER
+                    letterSpacing = 0.12f
+                    setPadding(0, kit.dp(12), 0, 0)
+                })
+                addView(kit.text(s.scamTitle, app.riba.ui.Tux.Font.P1_SEMIBOLD).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, kit.dp(4), 0, kit.dp(14))
+                })
+                addView(kit.vertical().apply {
+                    background = kit.rounded(Sheet.withAlpha(red, 0x18), 16)
+                    setPadding(kit.dp(16), kit.dp(14), kit.dp(16), kit.dp(14))
+                    addView(kit.text(s.scamReason, app.riba.ui.Tux.Font.CAPTION_SEMIBOLD, red))
+                    addView(kit.text(scam.reason, app.riba.ui.Tux.Font.P1).apply {
+                        setPadding(0, kit.dp(4), 0, 0)
+                        setLineSpacing(0f, 1.2f)
+                        setTextIsSelectable(true)
+                    })
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(kit.text(s.scamFooter + (date?.let { " · $it" } ?: ""), app.riba.ui.Tux.Font.CAPTION, p.textSecondary).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, kit.dp(10), 0, kit.dp(6))
+                })
+            }
+        }
     }
 
     /** Until (or instead of, for SVG) the picture: a disc in the badge's colour with a check. */

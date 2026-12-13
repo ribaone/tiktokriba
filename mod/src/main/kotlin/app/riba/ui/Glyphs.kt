@@ -214,6 +214,13 @@ class Glyph(private val color: Int, stroke: Float = 1.75f, fill: Boolean = false
             cubicTo(9.5f, 12.8f, 14.5f, 11.2f, 14.5f, 13.7f); cubicTo(14.5f, 14.8f, 13.4f, 15.5f, 12f, 15.5f); cubicTo(10.9f, 15.5f, 9.9f, 15.2f, 9.4f, 14.4f)
         }
 
+        fun fish(color: Int) = Glyph(color) {
+            moveTo(3f, 12f); cubicTo(5.4f, 8.4f, 8.4f, 6.5f, 12f, 6.5f); cubicTo(15.6f, 6.5f, 18.5f, 8.5f, 20.5f, 12f)
+            cubicTo(18.5f, 15.5f, 15.6f, 17.5f, 12f, 17.5f); cubicTo(8.4f, 17.5f, 5.4f, 15.6f, 3f, 12f); close()
+            moveTo(3f, 12f); lineTo(1.5f, 8.5f); moveTo(3f, 12f); lineTo(1.5f, 15.5f)
+            addCircle(16f, 11f, 0.6f, Path.Direction.CW)
+        }
+
         fun bubble(color: Int) = Glyph(color) {
             addRoundRect(3.5f, 4.5f, 20.5f, 15.5f, 3f, 3f, Path.Direction.CW)
             moveTo(9f, 15.5f); lineTo(12f, 19.5f); lineTo(15f, 15.5f)

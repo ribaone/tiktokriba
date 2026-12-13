@@ -23,6 +23,7 @@ import app.riba.core.Prefs
 import app.riba.feature.flags.AbFlags
 import app.riba.feature.flags.Presets
 import app.riba.ui.Glyph
+import app.riba.ui.InputSheet
 import app.riba.ui.Page
 import app.riba.ui.RibaScreen
 import app.riba.ui.Strings
@@ -47,6 +48,8 @@ class AbPage : Page() {
         var shown: List<AbFlags.Flag> = emptyList()
         var query = ""
         var onlyChanged = false
+        var everything: List<AbFlags.Flag> = emptyList()
+        var allFlags = false
 
         val list = ListView(activity).apply {
             divider = null
@@ -59,9 +62,44 @@ class AbPage : Page() {
 
         val count = kit.note(s.flagsLoading)
         fun ownOf(flag: AbFlags.Flag) = own.getOrPut(flag.key) { AbFlags.own(env, flag) }
+        val ownTexts = HashMap<String, String?>()
+        fun ownText(flag: AbFlags.Flag) = ownTexts.getOrPut(flag.key) { AbFlags.ownText(env, flag) }
+        lateinit var refilter: () -> Unit
+        fun changed() {
+            count.text = s.flagsCount(if (allFlags) everything.size else all.size, overrides.size)
+            refilter()
+        }
 
-        class Holder(val title: TextView, val subtitle: TextView, val box: CheckBox) {
+        class Holder(val title: TextView, val subtitle: TextView, val box: CheckBox, val value: TextView) {
             var flag: AbFlags.Flag? = null
+        }
+
+        /** A sheet with the flag's value: typed as TikTok wants it, or given back to TikTok. */
+        fun edit(flag: AbFlags.Flag) {
+            val set = overrides[flag.key]
+            val mine = ownText(flag)
+            val now = (set ?: preset[flag.key])?.toString() ?: mine.orEmpty()
+            InputSheet.show(
+                activity, flag.key, flag.type, s.saveTitle,
+                minLength = 0,
+                extra = InputSheet.Extra(
+                    value = now,
+                    note = s.flagEditNote(flag.type, mine),
+                    number = flag.type in setOf("INT", "LONG"),
+                    signed = true,
+                    buttons = if (set != null) listOf(app.riba.ui.Sheet.Button(s.flagBack) {
+                        overrides.remove(flag.key)
+                        Prefs.setFlag(flag.key, null)
+                        changed()
+                    }) else emptyList(),
+                    refuse = { text -> s.flagBad(flag.type).takeIf { parse(flag, text) == null } },
+                ),
+            ) { text ->
+                val v = parse(flag, text) ?: return@show
+                overrides[flag.key] = v
+                Prefs.setFlag(flag.key, v)
+                changed()
+            }
         }
 
         val adapter = object : BaseAdapter() {
@@ -81,10 +119,16 @@ class AbPage : Page() {
                     val fromPreset = AbFlags.asYesNo(preset[flag.key])
                     h.subtitle.text = s.flagOwn(mine, set != null, set == null && fromPreset != null)
                     h.box.isChecked = set ?: fromPreset ?: mine
+                    h.box.visibility = View.VISIBLE
+                    h.value.visibility = View.GONE
                 } else {
-                    // Numbers and text, from the preset: shown, not changed here.
-                    h.subtitle.text = s.flagSet(preset[flag.key].toString())
-                    h.box.isChecked = true
+                    // Numbers, text, lists and objects: the value, changed in a sheet.
+                    val set = overrides[flag.key] ?: preset[flag.key]
+                    h.subtitle.text = s.flagValue(flag.type, ownText(flag)?.let(::short), overrides[flag.key] != null, overrides[flag.key] == null && preset[flag.key] != null)
+                    h.value.text = short(set?.toString() ?: ownText(flag) ?: "—")
+                    h.value.setTextColor(if (set != null) p.accent else p.textSecondary)
+                    h.box.visibility = View.GONE
+                    h.value.visibility = View.VISIBLE
                 }
                 return row
             }
@@ -98,32 +142,41 @@ class AbPage : Page() {
                 }
                 val row = kit.row(" ", " ", end = null) {
                     val flag = holder.flag ?: return@row
-                    if (!flag.yesNo) return@row
+                    if (!flag.yesNo) return@row edit(flag)
                     // What applies without a hand-set value: the preset's, else TikTok's.
                     val base = AbFlags.asYesNo(preset[flag.key]) ?: ownOf(flag)
                     val next = !(AbFlags.asYesNo(overrides[flag.key]) ?: base)
                     if (next == base) overrides.remove(flag.key) else overrides[flag.key] = next
                     Prefs.setFlag(flag.key, overrides[flag.key])
-                    count.text = s.flagsCount(all.size, overrides.size)
+                    count.text = s.flagsCount(if (allFlags) everything.size else all.size, overrides.size)
                     notifyDataSetChanged()
                 }
+                row.setOnLongClickListener { holder.flag?.let(::edit); true }
+                val value = kit.text("", Tux.Font.P1, p.textSecondary).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    maxWidth = kit.dp(120)
+                    typeface = android.graphics.Typeface.MONOSPACE
+                }
+                row.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = kit.dp(8) })
                 row.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = kit.dp(8) })
                 val labels = row.getChildAt(0) as LinearLayout
-                holder = Holder(labels.getChildAt(0) as TextView, labels.getChildAt(1) as TextView, box)
+                holder = Holder(labels.getChildAt(0) as TextView, labels.getChildAt(1) as TextView, box, value)
                 holder.title.setTextIsSelectable(false)
                 row.tag = holder
                 row.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 return row
             }
         }
-        fun refilter() {
+        refilter = {
             val words = query.lowercase().replace(' ', '_')
-            // The yes/no A/B experiments, and whatever else is set (from a preset).
-            val listed = all.map { it.key }.toHashSet()
-            val extra = (overrides.keys + preset.keys).filter { it !in listed }.distinct().mapNotNull { registry[it] }
-                .filter { it.type in setOf("BOOLEAN", "INT", "LONG", "STRING") }
-            shown = (all + extra).sortedBy { it.key }
-                .filter { (words.isEmpty() || words in it.key.lowercase()) && (!onlyChanged || it.key in overrides || it.key in preset) }
+            val source = if (allFlags) everything else {
+                // The yes/no A/B experiments, and whatever else is set (by hand or a preset).
+                val listed = all.map { it.key }.toHashSet()
+                val extra = (overrides.keys + preset.keys).filter { it !in listed }.distinct().mapNotNull { registry[it] }
+                (all + extra).sortedBy { it.key }
+            }
+            shown = source.filter { (words.isEmpty() || words in it.key.lowercase()) && (!onlyChanged || it.key in overrides || it.key in preset) }
             adapter.notifyDataSetChanged()
         }
 
@@ -141,8 +194,7 @@ class AbPage : Page() {
                 kit.row(s.flagsReset, icon = Glyph.trash(p.text), end = null) {
                     Prefs.clearFlags()
                     overrides.clear()
-                    refilter()
-                    count.text = s.flagsCount(all.size, 0)
+                    changed()
                 },
                 kit.row(s.restart, icon = Glyph.restart(p.text), end = null) { RibaScreen.restartTikTok(activity) },
                 note = s.flagsNote,
@@ -166,6 +218,18 @@ class AbPage : Page() {
             marginStart = maxOf(p.inset, kit.dp(16))
             marginEnd = maxOf(p.inset, kit.dp(16))
         })
+        // Which flags: the yes/no A/B experiments, or every flag of any type.
+        val scope = LinearLayout(activity)
+        fun drawScope() {
+            scope.removeAllViews()
+            scope.addView(kit.segments(listOf(false to s.flagsAb, true to s.flagsAll), allFlags) {
+                allFlags = it
+                drawScope()
+                changed()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        drawScope()
+        head.addView(scope, kit.fullWidth(kit.dp(12)))
         val changedOnly = kit.toggle(s.flagsOnlyChanged, null, null, false) {
             onlyChanged = it
             refilter()
@@ -192,15 +256,32 @@ class AbPage : Page() {
         Thread({
             val known = runCatching { AbFlags.registry(env) }.getOrDefault(emptyMap())
             val flags = runCatching { AbFlags.catalogue(env) }.getOrDefault(emptyList())
+            val every = runCatching { AbFlags.everything(env) }.getOrDefault(emptyList())
             main.post {
                 registry = known
                 all = flags
-                count.text = if (flags.isEmpty()) s.flagsNone else s.flagsCount(flags.size, overrides.size)
-                refilter()
+                everything = every
+                if (flags.isEmpty()) count.text = s.flagsNone else changed()
             }
         }, "riba-flags").start()
 
         count.gravity = Gravity.START
         return list
+    }
+
+    private fun short(v: String) = v.replace('\n', ' ').let { if (it.length > 60) it.take(60) + "…" else it }
+
+    /** [text] as the value to keep for [flag], or null when it is not one. */
+    private fun parse(flag: AbFlags.Flag, text: String): Any? {
+        val t = text.trim()
+        return when (flag.type) {
+            "BOOLEAN" -> when (t.lowercase()) { "true", "1", "on", "да" -> true; "false", "0", "off", "нет" -> false; else -> null }
+            "INT" -> t.toIntOrNull()
+            "LONG" -> t.toLongOrNull()
+            "DOUBLE", "FLOAT" -> t.toDoubleOrNull()?.let { t }
+            "OBJECT" -> t.takeIf { runCatching { org.json.JSONObject(it) }.isSuccess }
+            "STRING_ARRAY" -> t.takeIf { !it.startsWith("[") || runCatching { org.json.JSONArray(it) }.isSuccess }
+            else -> text
+        }
     }
 }

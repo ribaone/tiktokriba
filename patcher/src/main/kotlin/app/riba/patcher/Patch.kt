@@ -70,9 +70,23 @@ class Patch(private val config: Config) {
                 Say.step("Finding anchors")
                 val themes = manifest.theme?.let { ThemeData.read(aapt2.dumpResources(config.base), it) }
                 val themeScan = themes?.scan()
-                val anchors = Anchors.find(base, baseDexes) { themeScan?.visit(it) }
+                val catalog = ApiCatalog()
+                val protos = ProtoCatalog()
+                val anchors = Anchors.find(base, baseDexes) {
+                    themeScan?.visit(it)
+                    catalog.visit(it)
+                    protos.visit(it)
+                }
                 val themeText = themeScan?.let { themes.write(it) }
                 if (themeText != null) edits.add[THEME_FILE] = themeText.toByteArray() to true
+
+                Say.step("Listing TikTok's APIs (test tools)")
+                val apis = catalog.finish(manifest.versionName)
+                edits.add[ApiCatalog.FILE] = apis.json.toByteArray() to true
+                Say.info(apis.note)
+                val protoList = protos.finish()
+                edits.add[ProtoCatalog.FILE] = protoList.json.toByteArray() to true
+                Say.info(protoList.note)
 
                 Say.step("Adding the mod")
                 var next = baseDexes.size + 1
@@ -99,10 +113,24 @@ class Patch(private val config: Config) {
                 // The mod hands it out when TikTok loads the row's icon.
                 edits.add[GLYPH_FILE] = swap.modFile("drawable/riba_glyph") to true
 
+                Say.step("Adding app icons")
+                var manifestBytes = base.getInputStream(base.getEntry("AndroidManifest.xml")).use { it.readBytes() }
+                val iconProps = runCatching {
+                    val icons = AppIcons(aapt2, config.base, base, aapt2.resources(config.base), swap)
+                        .apply(manifest.iconRes ?: throw PatchException("no app icon"), manifestBytes, edits)
+                    manifestBytes = icons.manifest
+                    edits.replace["AndroidManifest.xml"] = manifestBytes
+                    edits.replace["resources.arsc"] = icons.arsc
+                    icons.properties
+                }.getOrElse {
+                    if (it !is PatchException) throw it
+                    Say.info("app icons left out: ${it.message}")
+                    emptyList()
+                }
+
                 if (rename != null) {
                     Say.step("Renaming the package")
-                    val bytes = base.getInputStream(base.getEntry("AndroidManifest.xml")).use { it.readBytes() }
-                    edits.replace["AndroidManifest.xml"] = rename.apply(bytes)
+                    edits.replace["AndroidManifest.xml"] = rename.apply(manifestBytes)
                 }
 
                 val target = buildString {
@@ -114,6 +142,7 @@ class Patch(private val config: Config) {
                     if (glyph != null) appendLine("res.glyph=0x%08x".format(glyph))
                     appendLine("res.glyph.file=$GLYPH_FILE")
                     anchors.forEach { (k, v) -> appendLine("anchor.$k=$v") }
+                    iconProps.forEach(::appendLine)
                     rename?.authorities?.forEach { (old, new) -> appendLine("alias.authority.$old=$new") }
                     rename?.permissions?.forEach { (old, new) -> appendLine("alias.permission.$old=$new") }
                 }

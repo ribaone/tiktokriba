@@ -41,6 +41,9 @@ object Anchors {
     private const val COMMENT_CELL = "Lcom/ss/android/ugc/aweme/commentv2/commentlist/powercell/BaseCommentCell;"
     private const val SETTINGS_MANAGER = "Lcom/bytedance/ies/abmock/SettingsManager;"
     private const val CONFIG_ITEM = "Lcom/bytedance/ies/abmock/ConfigItem;"
+    private const val RELATION_LIKE = "Lcom/ss/android/ugc/profile/business/ur/platform/business/RelationLikeProtocol;"
+    private const val WRAP_GRID = "Lcom/ss/android/ugc/aweme/views/WrapGridLayoutManager;"
+    private const val BALL_SERVICE = "Lcom/bytedance/ies/dmt/ui/spi/DoubleColorBallAnimationViewExperimentService;"
 
     fun find(zip: ZipFile, dexes: List<String>, visit: (ClassDef) -> Unit = {}): Map<String, String> {
         val seekBars = mutableListOf<String>()
@@ -61,6 +64,9 @@ object Anchors {
         var musicPlayer: ClassDef? = null
         var storyRing: String? = null
         val feedTouches = mutableListOf<String>()
+        val profileColumns = linkedSetOf<String>()
+        val loaderBalls = mutableListOf<String>()
+        var countFormat: String? = null
         var flagReader: String? = null
         var shareOrder: String? = null
         val flagRegistries = mutableListOf<String>()
@@ -98,6 +104,9 @@ object Anchors {
                 if (fontLoader == null && isFontLoader(cls)) fontLoader = cls.type
                 if (cls.type == MUSIC_PLAYER) musicPlayer = cls
                 if (isFeedTouch(cls)) feedTouches += javaName(cls.type)
+                profileColumns += profileColumns(cls)
+                if (isLoaderBalls(cls)) loaderBalls += javaName(cls.type)
+                if (countFormat == null && cls.type == RELATION_LIKE) countFormat = countFormatter(cls)
                 if (storyRing == null && isStoryRing(cls)) storyRing = javaName(cls.type)
                 if (cls.type == SETTINGS_MANAGER) flagReader = flagReader(cls)
                 if (isFlagRegistry(cls)) flagRegistries += javaName(cls.type)
@@ -144,6 +153,9 @@ object Anchors {
         playerVideo?.let { found["player.video"] = it }
         storyRing?.let { found["story.ring"] = it }
         if (feedTouches.isNotEmpty()) found["feed.touch"] = feedTouches.joinToString(",")
+        if (profileColumns.isNotEmpty()) found["profile.columns"] = profileColumns.joinToString(",")
+        if (loaderBalls.isNotEmpty()) found["loader.balls"] = loaderBalls.joinToString(",")
+        countFormat?.let { found["count.format"] = it }
         flagReader?.let { found["flags.read"] = it }
         if (flagRegistries.isNotEmpty()) found["flags.registry"] = flagRegistries.joinToString(",")
         shareOrder?.let { found["share.order"] = it }
@@ -168,7 +180,7 @@ object Anchors {
             found["streak.store"] = "${javaName(streakHolder.first)}#${streakHolder.second}"
             found["streak.list"] = streakStore!!.second
         }
-        for (wanted in listOf("seekbar", "inbox.chip", "save.class", "save.photo", "sticker.sheet", "streak.store", "richtext", "time.format", "im.handler", "im.recall", "im.typecheck", "share.adapter", "player.current", "player.video", "font.loader", "music.player", "story.ring", "flags.read", "flags.registry", "share.order", "game.score", "feed.touch")) {
+        for (wanted in listOf("seekbar", "inbox.chip", "save.class", "save.photo", "sticker.sheet", "streak.store", "richtext", "time.format", "im.handler", "im.recall", "im.typecheck", "share.adapter", "player.current", "player.video", "font.loader", "music.player", "story.ring", "flags.read", "flags.registry", "share.order", "game.score", "feed.touch", "profile.columns", "loader.balls", "count.format")) {
             if (wanted !in found) Say.info("warning: anchor '$wanted' not found; its feature will be off")
         }
         found.forEach { (k, v) -> Say.info("anchor $k = $v") }
@@ -449,6 +461,50 @@ object Anchors {
             !isStatic(m) && m.returnType == "V" && m.parameterTypes.size == 2 &&
                 m.parameterTypes[0].toString() == CONTEXT && m.parameterTypes[1].toString().startsWith("LX/")
         }?.name
+    }
+
+    /**
+     * How TikTok writes a profile's counts (12.3K): the static
+     * (int, Number, String) -> CharSequence the like cell calls, as "Class#method".
+     */
+    private fun countFormatter(cls: ClassDef): String? = cls.methods.asSequence()
+        .flatMap { instructions(it).asSequence() }
+        .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        .firstOrNull { it.returnType == "Ljava/lang/CharSequence;" && it.parameterTypes.map(Any::toString) == listOf("I", "Ljava/lang/Number;", "Ljava/lang/String;") }
+        ?.let { "${javaName(it.definingClass)}#${it.name}" }
+
+    /**
+     * TikTok's loading balls: there are several copies of the view (feed,
+     * profile, tools), each a View with onDraw and setProgressBarInfo (real
+     * names); one also holds DoubleColorBallAnimationViewExperimentService.
+     */
+    private fun isLoaderBalls(cls: ClassDef): Boolean {
+        if (cls.instanceFields.any { it.type == BALL_SERVICE }) return true
+        if (cls.superclass != "Landroid/view/View;") return false
+        val names = cls.methods.mapTo(HashSet()) { it.name }
+        return "onDraw" in names && "setProgressBarInfo" in names
+    }
+
+    /**
+     * A profile video list's number of columns: an own no-argument int method
+     * whose answer goes straight into WrapGridLayoutManager (a real name), as
+     * "Class#method".
+     */
+    private fun profileColumns(cls: ClassDef): List<String> {
+        if (!cls.type.startsWith("Lcom/ss/android/ugc/profile/")) return emptyList()
+        val found = linkedSetOf<String>()
+        for (m in cls.methods) {
+            val ins = instructions(m)
+            for ((i, x) in ins.withIndex()) {
+                val ref = (x as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                if (ref.definingClass != WRAP_GRID || ref.name != "<init>") continue
+                ins.subList(maxOf(0, i - 8), i).asReversed()
+                    .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+                    .firstOrNull { it.definingClass == cls.type && it.parameterTypes.isEmpty() && it.returnType == "I" }
+                    ?.let { found += "${javaName(cls.type)}#${it.name}" }
+            }
+        }
+        return found.toList()
     }
 
     private fun instructions(m: Method) = m.implementation?.instructions?.toList().orEmpty()
