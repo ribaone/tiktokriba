@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.SystemClock
 import android.view.View
 import app.riba.core.Diary
@@ -25,8 +26,10 @@ import java.util.WeakHashMap
  * The balls are one View (anchor "loader.balls": the class holding a
  * DoubleColorBallAnimationViewExperimentService, a real name). Its onDraw is
  * replaced; setProgress(float) (real) says it is being pulled down (a list's
- * refresh) and how far. Without a recent setProgress it is loading, and it is
- * drawn again on every frame while shown.
+ * refresh) and how far. Without a recent setProgress it is loading. TikTok's
+ * own onDraw still runs, on a canvas that keeps nothing: ours is drawn only
+ * when it drew (TikTok hides its balls by stopping them, not always by hiding
+ * the view) and its frame requests keep ours moving.
  */
 object Loaders : Feature {
     override val id = "loader"
@@ -54,8 +57,15 @@ object Loaders : Feature {
                         val view = call.thisObject as? View ?: return@before
                         val look = look(view.context, style)
                         val canvas = call.args[0] as? Canvas ?: return@before
+                        // TikTok's own onDraw says whether the balls are up: it draws only while
+                        // loading or pulled (stopped, it draws nothing and asks for no more frames).
+                        // It draws on a canvas that keeps nothing; ours goes on the real one when it drew.
+                        probe.drew = false
+                        call.args[0] = probe
+                        runCatching { call.invokeOriginal() }.onFailure { Diary.e(id, "tiktok draw", it) }
+                        call.args[0] = canvas
                         call.result = null
-                        runCatching { draw(view, canvas, look) }.onFailure { Diary.e(id, "draw", it) }
+                        if (probe.drew) runCatching { draw(view, canvas, look) }.onFailure { Diary.e(id, "draw", it) }
                     } != null) n++
             }
             runCatching { cls.getDeclaredMethod("setProgress", java.lang.Float.TYPE) }.getOrNull()?.let { m ->
@@ -81,7 +91,31 @@ object Loaders : Feature {
         if (w <= 0 || h <= 0) return
         val box = minOf(w, h).toFloat()
         LoaderArt.draw(canvas, view.paddingLeft + w / 2f, view.paddingTop + h / 2f, box, now, pull, look)
-        if (pull == null && view.isShown) view.postInvalidateOnAnimation()
+    }
+
+    /** Main thread only (onDraw). */
+    private val probe = Probe()
+
+    /** A canvas that draws nothing and notes whether anything was drawn on it. */
+    private class Probe : Canvas() {
+        var drew = false
+
+        override fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
+            drew = true
+        }
+
+        @Suppress("DEPRECATION")
+        override fun saveLayer(left: Float, top: Float, right: Float, bottom: Float, paint: Paint?, saveFlags: Int): Int {
+            drew = true
+            return 1
+        }
+
+        override fun saveLayer(left: Float, top: Float, right: Float, bottom: Float, paint: Paint?): Int {
+            drew = true
+            return 1
+        }
+
+        override fun restoreToCount(saveCount: Int) {}
     }
 
     /** Read the settings again (the page changed them). */

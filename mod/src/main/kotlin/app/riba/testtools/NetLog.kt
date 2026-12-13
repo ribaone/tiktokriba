@@ -56,12 +56,43 @@ class NetEntry(val id: Int, val at: Long) {
     @Volatile var ours = false
     /** A @Streaming call (a download): TikTok reads its body as it comes, it is left alone. */
     @Volatile var streaming = false
-    /** TTNet's own record of the call (the raw response's extra info). */
+    /** TTNet's own record of the call (the raw response's extra info), until its texts are taken. */
     @Volatile internal var info: Any? = null
+    /** The JSON texts of TTNet's record, read as JSON only when the entry is opened. */
+    @Volatile internal var infoTexts: List<String>? = null
+    private var infoRead = false
+    private var sentRead: List<Pair<String, String>>? = null
+    private var logRead: org.json.JSONObject? = null
+
     /** Headers TTNet handed to Cronet, from its record. */
-    @Volatile var sent: List<Pair<String, String>>? = null
+    val sent: List<Pair<String, String>>? get() {
+            readInfo()
+            return sentRead
+        }
     /** TTNet's request log: timings, DNS, redirects, the host it really went to. */
-    @Volatile var requestLog: org.json.JSONObject? = null
+    val requestLog: org.json.JSONObject? get() {
+            readInfo()
+            return logRead
+        }
+
+    /**
+     * Told apart by content, not by field names: the log has "base" and
+     * "timing"; the headers have Cookie or TTNet's own X-SS-REQ-TICKET.
+     */
+    @Synchronized private fun readInfo() {
+        if (infoRead) return
+        val texts = infoTexts ?: return
+        infoRead = true
+        for (text in texts) {
+            val json = runCatching { org.json.JSONObject(text) }.getOrNull() ?: continue
+            val keys = json.keys().asSequence().toList()
+            when {
+                "base" in keys && "timing" in keys -> logRead = json
+                keys.any { it.equals("cookie", true) || it.equals("x-ss-req-ticket", true) } ->
+                    sentRead = keys.map { it to json.optString(it) }
+            }
+        }
+    }
     /** Seen only by Cronet's signing (no retrofit call around it). */
     @Volatile var cronetOnly = false
 
@@ -102,7 +133,7 @@ object NetLog {
     const val MAX_ENTRIES = 500
     const val REQUEST_CAP = 512 * 1024
     const val RESPONSE_CAP = 2 * 1024 * 1024
-    private const val TOTAL_CAP = 48L * 1024 * 1024
+    private const val TOTAL_CAP = 24L * 1024 * 1024
 
     private val entries = ArrayDeque<NetEntry>()
     private var total = 0L
@@ -199,7 +230,8 @@ object NetLog {
             override fun after(call: app.riba.hook.HookCall) {
                 val entry = inFlight.remove(call.thisObject) ?: return
                 call.throwable?.let { entry.error = it.toString() }
-                entry.info?.let { runCatching { readInfo(entry, it) } }
+                entry.info?.let { runCatching { entry.infoTexts = infoTexts(it) } }
+                entry.info = null
                 entry.done = System.currentTimeMillis()
                 changed()
             }
@@ -380,7 +412,12 @@ object NetLog {
         var bytes: ByteArray? = null
         var note: String? = null
         var mime: String? = null
-        if (input != null) {
+        if (input != null && !TestPrefs.bodies && !entry.ours) {
+            // Left alone: TikTok reads its answer as it comes, without waiting for a copy.
+            mime = Reflect.call(input, "mimeType") as? String
+            val length = (Reflect.call(input, "length") as? Long) ?: -1L
+            note = (if (length >= 0) "${Bodies.size(length)}: " else "") + "тело не сохраняется, включите «Тела ответов»"
+        } else if (input != null) {
             mime = Reflect.call(input, "mimeType") as? String
             val length = (Reflect.call(input, "length") as? Long) ?: -1L
             val media = mime?.let { it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/") } == true
@@ -407,30 +444,23 @@ object NetLog {
         changed()
     }
 
+    /** String fields of each class of TTNet's record, found once. */
+    private val infoFields = java.util.concurrent.ConcurrentHashMap<Class<*>, List<Field>>()
+
     /**
      * TTNet's record of the call (obfuscated) keeps, among others, JSON
-     * strings: the headers it handed to Cronet and Cronet's request log. They
-     * are told apart by their content, not by field names: the log has "base"
-     * and "timing"; the headers have Cookie or TTNet's own X-SS-REQ-TICKET.
+     * strings: the headers it handed to Cronet and Cronet's request log. Only
+     * the texts are kept here; NetEntry reads them when the entry is opened.
      */
-    private fun readInfo(entry: NetEntry, info: Any) {
-        var c: Class<*>? = info.javaClass
-        while (c != null && c != Any::class.java) {
-            for (f in c.declaredFields) {
-                if (Modifier.isStatic(f.modifiers) || f.type != String::class.java) continue
-                f.isAccessible = true
-                val text = f.get(info) as? String ?: continue
-                if (!text.startsWith("{")) continue
-                val json = runCatching { org.json.JSONObject(text) }.getOrNull() ?: continue
-                val keys = json.keys().asSequence().toList()
-                when {
-                    "base" in keys && "timing" in keys -> entry.requestLog = json
-                    keys.any { it.equals("cookie", true) || it.equals("x-ss-req-ticket", true) } ->
-                        entry.sent = keys.map { it to json.optString(it) }
-                }
-            }
-            c = c.superclass
+    private fun infoTexts(info: Any): List<String> {
+        val fields = infoFields.getOrPut(info.javaClass) {
+            generateSequence(info.javaClass as Class<*>?) { it.superclass?.takeIf { s -> s != Any::class.java } }
+                .flatMap { it.declaredFields.asSequence() }
+                .filter { !Modifier.isStatic(it.modifiers) && it.type == String::class.java }
+                .onEach { it.isAccessible = true }
+                .toList()
         }
+        return fields.mapNotNull { f -> (f.get(info) as? String)?.takeIf { it.startsWith("{") } }
     }
 
     /**

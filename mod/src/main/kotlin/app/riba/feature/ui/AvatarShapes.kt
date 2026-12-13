@@ -35,7 +35,15 @@ object AvatarShapes : Feature {
     private const val SAMPLES = 120
     private const val SMART_AVATAR = "com.ss.android.ugc.aweme.base.ui.SmartAvatarImageView"
 
-    fun shape() = Shape.entries.firstOrNull { it.key == Prefs.avatarShape } ?: Shape.CIRCLE
+    /** Asked on every avatar draw: kept here, not read from the preferences each time. */
+    @Volatile private var current: Shape? = null
+
+    fun shape() = current ?: (Shape.entries.firstOrNull { it.key == Prefs.avatarShape } ?: Shape.CIRCLE).also { current = it }
+
+    /** Read the setting again (the page changed it). */
+    fun reload() {
+        current = null
+    }
 
     override fun wants(env: Env) = env.isMainProcess
 
@@ -62,6 +70,7 @@ object AvatarShapes : Feature {
                 canvas.clipPath(path(shape, view.paddingLeft + w / 2f, view.paddingTop + h / 2f, side))
             }?.let { hooked++ }
             Hooks.after(m) { call ->
+                if (drawing.isEmpty()) return@after
                 val view = call.thisObject as? View ?: return@after
                 val canvas = call.args[0] as? Canvas ?: return@after
                 // Only the hook that saved restores: the inner onDraw's after runs first and finds its class is not the outer one.

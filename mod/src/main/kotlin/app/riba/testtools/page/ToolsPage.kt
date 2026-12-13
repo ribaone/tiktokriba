@@ -27,6 +27,7 @@ class ToolsPage : Page() {
             "Монитор",
             kit.row("Запросы", "${NetLog.snapshot().size} в памяти, последние ${NetLog.MAX_ENTRIES}", Glyph.chart(p.text)) { screen.push(LogPage()) },
             kit.toggle("Записывать", "Всё, что шлёт TikTok", Glyph.eye(p.text), TestPrefs.capture) { TestPrefs.capture = it },
+            kit.toggle("Тела ответов", "Медленнее, может ломать поиск", Glyph.document(p.text), TestPrefs.bodies) { TestPrefs.bodies = it },
             kit.toggle("Плавающая кнопка", "Счётчик и меню поверх TikTok", Glyph.bubble(p.text), TestPrefs.bubble) {
                 TestPrefs.bubble = it
                 Bubble.refresh(screen.activity)

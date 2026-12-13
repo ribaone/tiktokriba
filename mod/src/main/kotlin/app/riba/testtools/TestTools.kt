@@ -14,8 +14,15 @@ object TestPrefs {
     private var prefs: SharedPreferences? = null
 
     fun init(context: Context) {
-        prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).also {
+            captureOn = it.getBoolean("capture", true)
+            bodiesOn = it.getBoolean("bodies", false)
+        }
     }
+
+    // Read on every request: kept in fields, not looked up in the preferences each time.
+    @Volatile private var captureOn = false
+    @Volatile private var bodiesOn = false
 
     /** The tools at all: off by default, from the next start. */
     fun enabled(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("enabled", false)
@@ -41,8 +48,24 @@ object TestPrefs {
 
     /** Record requests into the monitor. */
     var capture: Boolean
-        get() = prefs?.getBoolean("capture", true) ?: false
-        set(value) { prefs?.edit()?.putBoolean("capture", value)?.apply() }
+        get() = captureOn
+        set(value) {
+            captureOn = value
+            prefs?.edit()?.putBoolean("capture", value)?.apply()
+        }
+
+    /**
+     * Keep answers' bodies. Off by default: to keep one, TikTok's answer is
+     * read ahead and handed back as a copy, which slows every request and
+     * broke some of TikTok's screens (search). Requests sent from the builder
+     * keep theirs anyway.
+     */
+    var bodies: Boolean
+        get() = bodiesOn
+        set(value) {
+            bodiesOn = value
+            prefs?.edit()?.putBoolean("bodies", value)?.apply()
+        }
 
     /** The floating button over TikTok. */
     var bubble: Boolean

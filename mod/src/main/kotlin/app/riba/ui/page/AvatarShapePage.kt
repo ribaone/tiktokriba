@@ -89,6 +89,7 @@ class AvatarShapePage : Page() {
             isClickable = true
             setOnClickListener {
                 Prefs.avatarShape = shape.key
+                AvatarShapes.reload()
                 screen.refresh()
             }
             addView(ShapeView(screen.activity, shape, p, avatar), LinearLayout.LayoutParams(kit.dp(48), kit.dp(48)))
